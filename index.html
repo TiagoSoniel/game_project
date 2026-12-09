@@ -2,11 +2,16 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Auto Strike">
+<meta name="theme-color" content="#0b0e1a">
 <title>Auto Strike — Protótipo Fase 1-2</title>
 <style>
-  html,body{margin:0;padding:0;background:#0b0e1a;overflow:hidden;height:100%;touch-action:none;-webkit-user-select:none;user-select:none}
-  canvas{display:block;width:100vw;height:100vh}
+  html,body{margin:0;padding:0;background:#0b0e1a;overflow:hidden;height:100%;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+  canvas{display:block;width:100vw;height:100vh;touch-action:none}
   #hint{position:fixed;left:8px;bottom:6px;color:#5a6480;font:12px monospace;pointer-events:none}
 </style>
 </head>
@@ -24,11 +29,13 @@
 const cv = document.getElementById('game');
 const ctx = cv.getContext('2d');
 let W = 0, H = 0, DPR = 1;
+let asReady = false;
 function resize(){
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = window.innerWidth; H = window.innerHeight;
   cv.width = W * DPR; cv.height = H * DPR;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (asReady && game && game.plats && (game.state === 'playing' || game.state === 'levelup')) genPlats();
 }
 window.addEventListener('resize', resize); resize();
 
@@ -69,10 +76,24 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 
-// Touch: joystick virtual (metade esquerda) + botão de esquiva (metade direita)
-const touch = { joyId: null, jx: 0, jy: 0, ox: 0, oy: 0, dodgeId: null };
+// Touch: joystick virtual (metade esquerda) + botões de pulo/esquiva (direita)
+const touch = { joyId: null, jx: 0, jy: 0, ox: 0, oy: 0, dodgeId: null, fsDone: false };
+function goFullscreenLandscape(){
+  if (touch.fsDone) return;
+  touch.fsDone = true;
+  try {
+    const el = document.documentElement;
+    if (el.requestFullscreen) {
+      const p = el.requestFullscreen();
+      if (p && p.then) p.then(() => {
+        if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+      }).catch(() => {});
+    }
+  } catch (err) {}
+}
 function onTouchStart(e){
   e.preventDefault();
+  goFullscreenLandscape();
   for (const t of e.changedTouches) {
     if (t.clientX < W / 2 && touch.joyId === null) {
       touch.joyId = t.identifier; touch.ox = t.clientX; touch.oy = t.clientY; touch.jx = 0; touch.jy = 0;
@@ -81,8 +102,8 @@ function onTouchStart(e){
       if (game.state === 'levelup') chooseSkillFromTap(t.clientX, t.clientY);
       else if (game.state === 'menu') clickMenu(t.clientX, t.clientY);
       else if (game.state === 'gameover' || game.state === 'victory') game.state = 'menu';
-      else if (t.clientX >= W - 160 && t.clientY >= H - 140) doJump();
-      else if (t.clientX >= W - 76 && t.clientY >= 70 && t.clientX <= W - 20 && t.clientY <= 126) useAbility();
+      else if (inJumpBtn(t.clientX, t.clientY)) doJump();
+      else if (inActBtn(t.clientX, t.clientY)) useAbility();
       else tryDodge();
     }
   }
@@ -95,6 +116,11 @@ function onTouchMove(e){
     touch.jx = dx / d * m; touch.jy = dy / d * m;
   }
 }
+function btnSize(){ return clamp(Math.min(W, H) * 0.17, 54, 92); }
+function jumpBtnRect(){ const s = btnSize(); return { x: W - s - 14, y: H - s - 14, s }; }
+function actBtnRect(){ const s = btnSize(); return { x: W - s - 14, y: 14, s }; }
+function inJumpBtn(x, y){ const b = jumpBtnRect(); return x >= b.x && y >= b.y; }
+function inActBtn(x, y){ const b = actBtnRect(); return x >= b.x && y >= b.y && x <= b.x + b.s && y <= b.y + b.s; }
 function onTouchEnd(e){
   for (const t of e.changedTouches) {
     if (t.identifier === touch.joyId) { touch.joyId = null; touch.jx = 0; touch.jy = 0; }
@@ -109,8 +135,8 @@ cv.addEventListener('mousedown', e => {
   if (game.state === 'menu') { clickMenu(e.clientX, e.clientY); return; }
   if (game.state === 'levelup') { chooseSkillFromTap(e.clientX, e.clientY); return; }
   if (game.state === 'gameover' || game.state === 'victory') { game.state = 'menu'; return; }
-  if (game.state === 'playing' && e.clientX >= W - 160 && e.clientY >= H - 140) { doJump(); return; }
-  if (game.state === 'playing' && e.clientX >= W - 76 && e.clientY >= 70 && e.clientX <= W - 20 && e.clientY <= 126) useAbility();
+  if (game.state === 'playing' && inJumpBtn(e.clientX, e.clientY)) { doJump(); return; }
+  if (game.state === 'playing' && inActBtn(e.clientX, e.clientY)) useAbility();
 });
 const mouse = { x: 0, y: 0 };
 
@@ -334,6 +360,8 @@ const MAP_ENEMIES = {
   8: [{ base: 'grunt', name: 'Aberração', color: '#c05bff' }, { base: 'shooter', name: 'Cultista', color: '#ff4da0' }, { base: 'flyer', name: 'Espectro', color: '#8a5bff' }],
 };
 const GRAVITY = 1500, JUMP_V = 640, GROUND_H = 64;
+// Altura máxima de pulo (pés): JUMP_V² / 2·GRAVITY — usada para garantir plataformas alcançáveis
+const JUMP_MAX = JUMP_V * JUMP_V / (2 * GRAVITY);
 function groundY(){ return H - GROUND_H; }
 function worldW(){ return Math.max(Math.round(W * 1.8), 1200); }
 function themeIdx(){
@@ -348,17 +376,37 @@ function mapSkin(type){
 }
 function hash01(n){ const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
 // Plataformas e paredes mudam entre estágios; o cenário do mapa permanece (GDD 5.1)
+// Disposição: 2 níveis degrau (ambos alcançáveis com o pulo) + paredes de cobertura que
+// bloqueiam tiros dos dois lados (puláveis, JUMP_MAX ≈ 137px)
 function genPlats(){
   const n = 3 + (game.stageIdx % 2) + (game.stageMap > 4 ? 1 : 0);
-  const ww = worldW();
-  game.plats = [];
+  const ww = worldW(), gy = groundY();
+  game.plats = []; game.walls = [];
   for (let i = 0; i < n; i++) {
-    const w = rand(90, 170);
-    const band = i % 3;
-    const y = groundY() - (band === 0 ? 150 : band === 1 ? 230 : 190) + rand(-16, 16);
+    const w = rand(95, 170);
+    const h1 = JUMP_MAX * (i % 2 ? 0.76 : 0.58) + rand(-8, 8);
     const x = (i + 1) / (n + 1) * ww + rand(-70, 70);
-    game.plats.push({ x: clamp(x, 40, ww - w - 40), y, w, h: 16 });
+    const p = { x: clamp(x, 40, ww - w - 40), y: Math.round(gy - h1), w, h: 16 };
+    game.plats.push(p);
+    if (H > 340 && i % 2 === 0 && hash01(i * 13.7 + game.stageIdx * 3.1) < 0.8) {
+      const w2 = rand(80, 130);
+      game.plats.push({ x: clamp(p.x + rand(-70, 70), 40, ww - w2 - 40), y: Math.round(p.y - JUMP_MAX * 0.58 - rand(0, 10)), w: w2, h: 16 });
+    }
   }
+  const nw = 1 + (game.stageIdx % 2) + (game.stageMap > 2 ? 1 : 0);
+  for (let i = 0; i < nw; i++) {
+    const wh = Math.round(clamp(JUMP_MAX * rand(0.42, 0.58), 56, 80));
+    const t = nw === 1 ? hash01(game.stageIdx * 7.7 + 1.3) : i / (nw - 1);
+    const wx = ww * (0.18 + 0.64 * t) + rand(-60, 60);
+    game.walls.push({ x: clamp(wx, 100, ww - 100), w: 18, h: wh });
+  }
+}
+// Paredes bloqueiam inimigos terrestres (elites/mini-BOSS arrebentam a cobertura)
+function wallStops(e, nx){
+  if (!game.walls || e.elite || e.isMini) return false;
+  for (const wl of game.walls)
+    if (e.y + e.r > groundY() - wl.h + 8 && nx > wl.x - 6 && nx < wl.x + wl.w + 6) return true;
+  return false;
 }
 function doJump(){
   if (game.state !== 'playing') return;
@@ -1175,7 +1223,15 @@ function update(dt){
   player.vy += GRAVITY * dt;
   if ((keys[K.down] || keys.ArrowDown) && !player.onGround) player.vy += 1100 * dt;
   const prevY = player.y;
-  player.x = clamp(player.x + mx * spd * dt, 16, worldW() - 16);
+  let nx = clamp(player.x + mx * spd * dt, 16, worldW() - 16);
+  for (const wl of (game.walls || [])) {
+    if (player.y + 14 <= groundY() - wl.h) continue;
+    if (nx > wl.x - 12 && nx < wl.x + wl.w + 12) {
+      if (player.x <= wl.x - 12) nx = wl.x - 12;
+      else if (player.x >= wl.x + wl.w + 12) nx = wl.x + wl.w + 12;
+    }
+  }
+  player.x = nx;
   player.y += player.vy * dt;
   player.onGround = false;
   if (player.y + 14 >= groundY()) { player.y = groundY() - 14; player.vy = 0; player.onGround = true; }
@@ -1272,8 +1328,9 @@ function update(dt){
     const dx = player.x - e.x, dy = player.y - e.y, d = Math.hypot(dx, dy) || 1;
     if (e.kind === 'shooter') {
       e.y = groundY() - e.r;
-      if (Math.abs(dx) > 280) e.x += Math.sign(dx) * e.spd * slow * dt;
-      else if (Math.abs(dx) < 220) e.x -= Math.sign(dx) * e.spd * slow * dt;
+      const s1 = Math.sign(dx) * e.spd * slow * dt;
+      if (Math.abs(dx) > 280 && !wallStops(e, e.x + s1)) e.x += s1;
+      else if (Math.abs(dx) < 220 && !wallStops(e, e.x - s1)) e.x -= s1;
       e.shootT -= dt * slow;
       if (e.shootT <= 0 && d < 520) {
         e.shootT = rand(1.8, 2.6);
@@ -1296,12 +1353,14 @@ function update(dt){
           continue;
         }
       } else {
-        e.x += Math.sign(dx) * e.spd * slow * dt;
+        const s3 = Math.sign(dx) * e.spd * slow * dt;
+        if (!wallStops(e, e.x + s3)) e.x += s3;
         if (d < 60 && e.frozen <= 0) { e.tele = 0.55; sfx('pick', 0.4); }
       }
     } else {
       e.y = groundY() - e.r;
-      e.x += Math.sign(dx) * e.spd * slow * dt;
+      const s2 = Math.sign(dx) * e.spd * slow * dt;
+      if (!wallStops(e, e.x + s2)) e.x += s2;
     }
     if (e.type !== 'exploder' && d < e.r + player.r + 2) {
       e.contactT -= dt;
@@ -1312,9 +1371,13 @@ function update(dt){
 
   // ProjectileSystem: perfuração, ricochete e sinergia Neve Ricochete
   for (const b of bullets) {
-    b.life -= dt;
+    b.life -= dt; b.age = (b.age || 0) + dt;
     b.x += b.vx * dt; b.y += b.vy * dt;
     if (b.x < game.camX - 60 || b.x > game.camX + W + 60 || b.y < -60 || b.y > H + 60) b.life = 0;
+    if (b.life <= 0) continue;
+    if (b.age > 0.06) for (const wl of (game.walls || [])) {
+      if (b.x > wl.x && b.x < wl.x + wl.w && b.y > groundY() - wl.h) { b.life = 0; burst(b.x, b.y, '#cfd8dc', 2, 90); break; }
+    }
     if (b.life <= 0) continue;
     const targets = game.boss && !game.boss.dead ? enemies.concat([game.boss]) : enemies;
     for (const e of targets) {
@@ -1347,10 +1410,13 @@ function update(dt){
   bullets = bullets.filter(b => b.life > 0);
 
   for (const b of ebullets) {
-    b.life -= dt;
+    b.life -= dt; b.age = (b.age || 0) + dt;
     b.x += b.vx * dt; b.y += b.vy * dt;
     if (dist2(b.x, b.y, player.x, player.y) < (b.r + player.r) * (b.r + player.r)) { hurtPlayer(b.dmg, { isProj: true }); b.life = 0; }
     if (b.x < game.camX - 40 || b.x > game.camX + W + 40 || b.y < -40 || b.y > H + 40) b.life = 0;
+    if (b.life > 0 && b.age > 0.06) for (const wl of (game.walls || [])) {
+      if (b.x > wl.x && b.x < wl.x + wl.w && b.y > groundY() - wl.h) { b.life = 0; burst(b.x, b.y, '#cfd8dc', 2, 90); break; }
+    }
   }
   ebullets = ebullets.filter(b => b.life > 0);
 
@@ -1626,6 +1692,21 @@ function drawTutorialHUD(){
 
 // ---------------------------------------------------------------- /UI -----
 function render(){
+  // Mobile: orienta o jogador a girar o aparelho para a horizontal
+  if (H > W * 1.12) {
+    ctx.fillStyle = '#0b0e1a'; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#5bc8ff';
+    ctx.font = 'bold ' + Math.round(Math.min(W, H) * 0.14) + 'px monospace';
+    ctx.fillText('⟳', W / 2, H / 2 - Math.min(W, H) * 0.1);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold ' + Math.round(Math.min(W, H) * 0.055) + 'px monospace';
+    ctx.fillText('Gire o dispositivo', W / 2, H / 2 + Math.min(W, H) * 0.14);
+    ctx.fillStyle = '#5a6480';
+    ctx.font = 'bold ' + Math.round(Math.min(W, H) * 0.04) + 'px monospace';
+    ctx.fillText('Jogue na horizontal 📱', W / 2, H / 2 + Math.min(W, H) * 0.24);
+    ctx.textAlign = 'left';
+    return;
+  }
   ctx.save();
   if (game.shake > 0) ctx.translate(rand(-game.shake, game.shake), rand(-game.shake, game.shake));
 
@@ -1912,6 +1993,27 @@ function drawTerrain(){
     }
     ctx.strokeStyle = 'rgba(10,14,30,0.5)'; ctx.lineWidth = 2;
     roundRect(pl.x, pl.y, pl.w, pl.h, 6); ctx.stroke();
+  }
+  for (const wl of (game.walls || [])) {
+    const wy = gy - wl.h;
+    const wg = ctx.createLinearGradient(wl.x, 0, wl.x + wl.w, 0);
+    wg.addColorStop(0, th.plat[0]); wg.addColorStop(0.55, th.plat[1]); wg.addColorStop(1, th.plat[0]);
+    ctx.fillStyle = wg; roundRect(wl.x, wy, wl.w, wl.h, 4); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.fillRect(wl.x + 2, wy + 2, wl.w - 4, 4);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    const rows = Math.max(2, Math.floor(wl.h / 20));
+    for (let r2 = 1; r2 <= rows; r2++) {
+      const ry = wy + (wl.h / (rows + 1)) * r2;
+      ctx.fillRect(wl.x + 2, ry, wl.w - 4, 2);
+      const off = (r2 % 2) * 8 + 3;
+      ctx.fillRect(wl.x + off, ry - wl.h / (rows + 1), 2, wl.h / (rows + 1));
+    }
+    ctx.fillStyle = th.ground[0];
+    for (let m = 0; m < 3; m++) {
+      ctx.beginPath(); ctx.arc(wl.x + 4 + hash01(wl.x * 0.9 + m * 4.1) * (wl.w - 8), wy + 3, 5, Math.PI, TAU); ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(10,14,30,0.55)'; ctx.lineWidth = 2;
+    roundRect(wl.x, wy, wl.w, wl.h, 4); ctx.stroke();
   }
 }
 function drawGroundDecor(th, x, y, seed){
@@ -2250,26 +2352,28 @@ function drawHUD(){
     ctx.fillRect(16, 52, 140 * clamp(player.heat / player.heatMax, 0, 1), 7);
   }
   // Botão de pulo (touch)
+  const jb = jumpBtnRect();
   ctx.fillStyle = player.onGround ? 'rgba(91,200,255,0.18)' : 'rgba(255,255,255,0.06)';
-  ctx.fillRect(W - 156, H - 136, 60, 60);
-  ctx.strokeStyle = player.onGround ? '#5bc8ff' : '#2a3552'; ctx.lineWidth = 2; ctx.strokeRect(W - 156, H - 136, 60, 60);
+  ctx.fillRect(jb.x, jb.y, jb.s, jb.s);
+  ctx.strokeStyle = player.onGround ? '#5bc8ff' : '#2a3552'; ctx.lineWidth = 2; ctx.strokeRect(jb.x, jb.y, jb.s, jb.s);
   ctx.textAlign = 'center';
   ctx.fillStyle = player.onGround ? '#fff' : '#5a6480';
-  ctx.font = 'bold 18px monospace';
-  ctx.fillText('⇧', W - 126, H - 100);
+  ctx.font = 'bold ' + Math.round(jb.s * 0.32) + 'px monospace';
+  ctx.fillText('⇧', jb.x + jb.s / 2, jb.y + jb.s * 0.5);
   ctx.font = 'bold 9px monospace';
-  ctx.fillText('PULO', W - 126, H - 86);
+  ctx.fillText('PULO', jb.x + jb.s / 2, jb.y + jb.s * 0.76);
   ctx.textAlign = 'left';
   // Habilidade ativa do herói (cooldown)
+  const ab = actBtnRect();
   ctx.fillStyle = player.actCd > 0 ? 'rgba(255,255,255,0.06)' : 'rgba(91,255,138,0.18)';
-  ctx.fillRect(W - 76, 70, 56, 56);
-  ctx.strokeStyle = player.actCd > 0 ? '#2a3552' : '#5bff8a'; ctx.lineWidth = 2; ctx.strokeRect(W - 76, 70, 56, 56);
+  ctx.fillRect(ab.x, ab.y, ab.s, ab.s);
+  ctx.strokeStyle = player.actCd > 0 ? '#2a3552' : '#5bff8a'; ctx.lineWidth = 2; ctx.strokeRect(ab.x, ab.y, ab.s, ab.s);
   ctx.textAlign = 'center';
   ctx.fillStyle = player.actCd > 0 ? '#5a6480' : '#fff';
-  ctx.font = 'bold 16px monospace';
-  ctx.fillText('E', W - 48, 94);
+  ctx.font = 'bold ' + Math.round(ab.s * 0.3) + 'px monospace';
+  ctx.fillText('E', ab.x + ab.s / 2, ab.y + ab.s * 0.45);
   ctx.font = 'bold 10px monospace';
-  ctx.fillText(player.actCd > 0 ? Math.ceil(player.actCd) + 's' : 'PRONTO', W - 48, 112);
+  ctx.fillText(player.actCd > 0 ? Math.ceil(player.actCd) + 's' : 'PRONTO', ab.x + ab.s / 2, ab.y + ab.s * 0.72);
   ctx.textAlign = 'left';
   if (game.msgT > 0 && game.msg) {
     ctx.textAlign = 'center';
@@ -2877,6 +2981,7 @@ ensureShop();
 ensureDaily();
 resetRunState();
 checkAchievements();
+asReady = true;
 requestAnimationFrame(loop);
 </script>
 </body>

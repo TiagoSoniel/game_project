@@ -65,7 +65,8 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 ## Visual side-scroller (GDD §5.1 / §8.1)
 O jogo foi convertido de arena vertical para **platformer lateral** (referência cartoon):
 - **Câmera e mundo**: mundo horizontal (`worldW` ≈ 1,8× a tela) com câmera que segue o herói; cenário desenhado em camadas de parallax
-- **Física de plataforma**: gravidade, pulo (W/↑ ou botão touch), fast-fall (S/↓) e plataformas flutuantes one-way geradas por estágio (posição varia entre estágios; o cenário se mantém)
+- **Física de plataforma**: gravidade, pulo (W/↑ ou botão touch), fast-fall (S/↓) e plataformas flutuantes one-way geradas por estágio em **degraus alcançáveis** (todos os níveis dentro da altura máxima do pulo, com segundo nível acessível a partir do primeiro; posição varia entre estágios; o cenário se mantém)
+- **Paredes de cobertura**: pilares de pedra por estágio que **bloqueiam projéteis dos dois lados**; bloqueiam a caminhada do jogador (puláveis por cima) e seguram inimigos terrestres — elites e mini-BOSSs arrebentam a cobertura; voadores passam por cima
 - **8 cenários temáticos** (um por mapa): Cidade ao pôr do sol, Dunas, Gelo, Pântano, Caverna, Lava, Céu e Núcleo — cada um com céu, sol/luar, silhuetas de parallax e decoração próprios; apenas plataformas e paredes mudam entre estágios da mesma fase
 - **3 monstros comuns por fase** com nomes e cores temáticos (ex.: Slime Verde/Morcego Roxo/Esporo Saltante na Cidade; Escorpião/Cacto Atirador/Abutre nas Dunas), distribuídos entre os estágios; tipos terrestres, atiradores e voadores com IA lateral
 - **Mini-BOSS no estágio 3** de cada fase (elite reforçado com drop garantido ≥ Incomum) e **BOSS no estágio final**; o BOSS luta no chão com slam telegrafado (pule para esquivar) e investida horizontal
@@ -74,6 +75,7 @@ O jogo foi convertido de arena vertical para **platformer lateral** (referência
 - **Design desenhado para armas e equipamentos**: ícones próprios por tipo de arma (pistola, arco, rifle, besta, plasma + RAILGUN evoluída), peitoral de armadura e anéis de acessório, exibidos nos slots, inventário e cartas
 - **Texturas ricas**: céu com nuvens em puffs derivando com o tempo, sol/luar com halo radial em 2 camadas, estrelas cintilando à noite e névoa no horizonte; chão com grama de borda recortada, fios de grama, ruído em 2 camadas e decoração por tema (cristais, cogumelos, flores, pedras); plataformas de pedra com gradiente, faixa de highlight, rachaduras, musgo e contorno escuro; glow nos projéteis (aliados e inimigos), contornos escuros no herói/monstros/BOSS e vinheta radial nos cantos
 - Drops (moedas/gemas) caem com gravidade e quicam no chão; esquiva mantém janela de invencibilidade sem mover o herói sozinha
+- **Otimizado para celular (Android/iOS, tela horizontal)**: overlay de "gire o dispositivo" em retrato, botões touch redimensionáveis (pulo e habilidade escalam com a tela), fullscreen + trava de orientação landscape no primeiro toque, meta tags de web-app (instalável na tela inicial), `viewport-fit=cover` e gestos de zoom/scroll desativados
 
 ## Balanceamento (GDD §7.6)
 - BOSS escala com o mapa/fase (HP × `stageDiff`) e com BOSSes derrotados no modo Sobrevivência (+60% por abate)

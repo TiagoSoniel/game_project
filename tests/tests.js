@@ -687,4 +687,78 @@ test('2 personagens iniciais: masculino e feminino grátis', () => {
   assert.ok(meta.heroes.brutus.unlocked && meta.heroes.sombra.unlocked, 'desbloqueados por padrão');
 });
 
+console.log('— Layout side-scroller (alcance e paredes) —');
+test('plataformas todas alcançáveis por cadeia de pulos', () => {
+  for (let m = 1; m <= 8; m++) {
+    for (const st of [0, 2, 5]) {
+      reseed(100 + m * 10 + st);
+      startStage(m, st);
+      const reach = new Set();
+      let added = true;
+      while (added) {
+        added = false;
+        for (const p of game.plats) {
+          if (reach.has(p)) continue;
+          const fromGround = groundY() - p.y <= JUMP_MAX - 10;
+          const fromPlat = [...reach].some(r => r.y > p.y && r.y - p.y <= JUMP_MAX - 10);
+          if (fromGround || fromPlat) { reach.add(p); added = true; }
+        }
+      }
+      assert.strictEqual(reach.size, game.plats.length, `mapa ${m} estágio ${st + 1}: todas as plataformas alcançáveis`);
+      assert.ok(game.plats.every(p => p.y > 40 && p.y < groundY()), `mapa ${m}: plataformas dentro da tela`);
+    }
+  }
+});
+test('paredes de cobertura existem e são puláveis', () => {
+  reseed(7);
+  startStage(3, 0);
+  assert.ok(game.walls.length >= 1, 'parede gerada');
+  assert.ok(game.walls.every(wl => wl.h <= JUMP_MAX * 0.62), 'altura da parede < altura do pulo');
+});
+test('paredes bloqueiam projéteis do jogador e dos inimigos', () => {
+  reseed(11);
+  startStage(1, 0);
+  enemies = [];
+  game.boss = null;
+  game.walls = [{ x: player.x + 200, w: 18, h: 80 }];
+  const b = { x: player.x + 160, y: groundY() - 30, vx: 420, vy: 0, dmg: 5, pierce: 0, bounce: 0, hit: new Set(), life: 1.2, r: 4, boom: false, gu: false, age: 1 };
+  bullets.push(b);
+  for (let i = 0; i < 8; i++) update(1 / 60);
+  assert.ok(b.life <= 0, 'tiro do jogador morre na parede');
+  const eb = { x: player.x + 260, y: groundY() - 30, vx: -420, vy: 0, r: 5, dmg: 5, life: 4, age: 1 };
+  ebullets.push(eb);
+  for (let i = 0; i < 8; i++) update(1 / 60);
+  assert.ok(eb.life <= 0, 'tiro inimigo morre na parede');
+});
+test('jogador não atravessa a parede andando, mas pula por cima', () => {
+  reseed(13);
+  startStage(1, 0);
+  enemies = [];
+  game.boss = null;
+  const wl = { x: player.x + 120, w: 18, h: 70 };
+  game.walls = [wl];
+  player.x = wl.x - 60; player.y = groundY() - 14; player.vy = 0; player.onGround = true;
+  keys[settings.keys.right] = true;
+  for (let i = 0; i < 40; i++) update(1 / 60);
+  keys[settings.keys.right] = false;
+  assert.ok(player.x <= wl.x - 12 + 0.5, 'bloqueado na face da parede');
+  keys[settings.keys.right] = true;
+  doJump();
+  for (let i = 0; i < 50; i++) update(1 / 60);
+  keys[settings.keys.right] = false;
+  assert.ok(player.x > wl.x + wl.w + 12, 'atravessa por cima após pular');
+});
+test('inimigos terrestres param na parede (cobertura)', () => {
+  reseed(17);
+  startStage(1, 0);
+  enemies = [];
+  game.boss = null;
+  const wl = { x: player.x + 150, w: 18, h: 70 };
+  game.walls = [wl];
+  enemies.push({ type: 'walker', kind: 'walker', x: wl.x + 60, y: groundY() - 12, r: 12, hp: 30, maxhp: 30, spd: 80, dmg: 5, color: '#fff', xp: 2, frozen: 0, poison: null, flash: 0, contactT: 0, dead: false, wig: 0 });
+  const e = enemies[0];
+  for (let i = 0; i < 30; i++) update(1 / 60);
+  assert.ok(e.x >= wl.x + wl.w, 'inimigo não atravessa a parede');
+});
+
 console.log('\n' + passed + ' testes passaram.');
