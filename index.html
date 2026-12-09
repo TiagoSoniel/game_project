@@ -180,6 +180,7 @@ function stageGoal(i){ return 40 + i * 10; }
 function stageDiff(m, i){ return MAPS[m - 1].diff * (1 + 0.12 * i); }
 function mapUnlocked(m){ return m === 1 || meta.prog.stars[stageKey(m - 1, STAGES_PER_MAP - 1)] > 0; }
 function stageUnlocked(m, i){ return mapUnlocked(m) && i < (meta.prog.unlocked[m] || 1); }
+function campaignComplete(){ return (meta.prog.stars[stageKey(MAPS.length, STAGES_PER_MAP - 1)] || 0) > 0; }
 
 let idSeq = 1;
 function newId(){ return idSeq++; }
@@ -228,7 +229,8 @@ function defaultMeta(){
     heroes: { brutus: { unlocked: true, level: 1, xp: 0, stars: 0 },
               sombra: { unlocked: false, level: 1, xp: 0, stars: 0 },
               vetes:  { unlocked: false, level: 1, xp: 0, stars: 0 } },
-    inv: [], eq: { weapon: null, armor: null, acc: null }, eventBest: {}, tutorialDone: false };
+    inv: [], eq: { weapon: null, armor: null, acc: null }, eventBest: {}, tutorialDone: false,
+    rankings: { rooms: 0, score: 0, combo: 0 } };
   m.eq.weapon = makeItem('weapon', 0);
   return m;
 }
@@ -241,6 +243,7 @@ function loadMeta(){
       if (!meta.prog) meta.prog = { unlocked: { 1: 1 }, stars: {} };
       if (!meta.tabMap) meta.tabMap = 1;
       if (!meta.eventBest) meta.eventBest = {};
+      if (!meta.rankings) meta.rankings = { rooms: 0, score: 0, combo: 0 };
       return;
     }
   } catch (e) {}
@@ -338,7 +341,8 @@ function resetRunState(){
     eventTimer: 25, spawnTimer: 1, bossSpawned: false, boss: null, bossDefeated: 0,
     choices: [], msg: null, msgT: 0, runDrops: [], shardsGained: 0, heroXpGain: 0, leveledUp: false,
     mode: 'survival', stageMap: 1, stageIdx: 0, goalTime: 0, damageTaken: false, starsEarned: 0,
-    eventId: null, eventDiff: 0, eventMul: 1, dropMul: 1, chaos: false, bossesKilled: 0, eventProg: 0, eventMs: 0 };
+    eventId: null, eventDiff: 0, eventMul: 1, dropMul: 1, chaos: false, bossesKilled: 0, eventProg: 0, eventMs: 0,
+    room: 1, roomT: 0, roomIsBoss: false, endlessMul: 1, endlessMap: 1, bossMini: false, maxCombo: 0 };
   player = { x: W / 2, y: H / 2, r: 14, hp: 100, maxhp: 100, shield: 0, maxshield: 0, shieldDelay: 0,
     speed: 230, dirx: 0, diry: 1, dodgeT: 0, dodgeCd: 0, maxDodge: 1, iframe: 0, fireTimer: 0,
     heat: 0, heatMax: 10, lockT: 0, actCd: 0, assassinNext: false, cureCount: 0, shieldLowUsed: false,
@@ -564,6 +568,7 @@ function killEnemy(e){
   e.dead = true;
   game.kills++;
   game.combo++;
+  if (game.combo > (game.maxCombo || 0)) game.maxCombo = game.combo;
   game.comboTimer = 3;
   checkComboMilestone();
   const s = player.stats;
@@ -733,9 +738,9 @@ function activeSynergies(){
 // ------------------------------------------------------- /Run · Stages -----
 function spawnEnemyAt(type, x, y){
   const d = ENEMY_DEFS[type];
-  const stageMul = game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : game.mode === 'event' ? game.eventMul : 1;
+  const stageMul = game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : game.mode === 'event' ? game.eventMul : game.mode === 'endless' ? game.endlessMul : 1;
   const hpMul = (1 + game.time / 60 * 0.4 + game.bossDefeated * 0.5) * stageMul;
-  const dmgMul2 = (1 + game.time / 90 * 0.25) * (game.mode === 'stage' ? 1 + (stageDiff(game.stageMap, game.stageIdx) - 1) * 0.4 : 1);
+  const dmgMul2 = (1 + game.time / 90 * 0.25) * (game.mode === 'stage' ? 1 + (stageDiff(game.stageMap, game.stageIdx) - 1) * 0.4 : game.mode === 'endless' ? 1 + (game.endlessMul - 1) * 0.4 : 1);
   enemies.push({
     type, x, y, r: d.r, hp: d.hp * hpMul, maxhp: d.hp * hpMul, spd: d.spd,
     dmg: d.dmg * dmgMul2, color: d.color, xp: d.xp, frozen: 0, poison: null, flash: 0,
@@ -758,7 +763,9 @@ function randomEnemyType(){
     if (Math.random() < 0.08) return 'elite';
     return pick(['grunt', 'shooter', 'flyer', 'exploder']);
   }
-  const t = game.time * (game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : 1);
+  const t = game.mode === 'endless'
+    ? game.roomT + (game.room - 1) * 10
+    : game.time * (game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : 1);
   const pool = ['grunt'];
   if (t > 20) pool.push('shooter', 'grunt');
   if (t > 45) pool.push('flyer');
@@ -805,7 +812,9 @@ function openChest(p){
 // -------------------------------------------------------- /Run · Boss -----
 // BossSystem: 3 fases, ataques telegrafados (rajada, investida, impacto em área)
 function spawnBoss(){
-  const mul = game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : game.mode === 'event' ? game.eventMul : 1;
+  const mul = game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx)
+    : game.mode === 'event' ? game.eventMul
+    : game.mode === 'endless' ? game.endlessMul * (game.bossMini ? 0.5 : 1) : 1;
   const esc = game.mode === 'event' ? 1 + 0.35 * (game.bossesKilled || 0) : 1 + game.bossDefeated * 0.6;
   game.boss = {
     isBoss: true, x: W / 2, y: -60, r: 46,
@@ -956,10 +965,11 @@ function update(dt){
     // Spawner com dificuldade escalando pelo tempo
     game.spawnTimer -= dt;
     if (game.spawnTimer <= 0) {
+      const tt = game.mode === 'endless' ? game.roomT : game.time;
       const stageSpd = game.mode === 'stage' ? 1 + 0.12 * game.stageIdx + 0.15 * (game.stageMap - 1) : 1;
-      const rate = clamp((1.9 - game.time / 90) / stageSpd, 0.4, 1.9);
+      const rate = clamp((1.9 - tt / 90) / stageSpd, 0.4, 1.9);
       game.spawnTimer = rate;
-      const n = 1 + Math.floor(game.time / 75) + Math.floor((game.mode === 'stage' ? game.stageMap - 1 : 0) / 2);
+      const n = 1 + Math.floor(tt / 75) + Math.floor((game.mode === 'stage' ? game.stageMap - 1 : 0) / 2);
       for (let i = 0; i < n; i++) spawnEnemy(randomEnemyType());
     }
   }
@@ -980,6 +990,17 @@ function update(dt){
       if (game.kills >= ev.targetKills) endRun(true);
       else if (game.time >= ev.goal) endRun(false);
     } else if (ev.type !== 'bossrush' && game.time >= ev.goal) endRun(true);
+  }
+
+  // Endless (GDD 5.2): sala normal conclui ao sobreviver 20s; +1 nível de dificuldade a cada 5 salas
+  if (game.mode === 'endless') {
+    game.roomT += dt;
+    if (!game.roomIsBoss && game.roomT >= game.goalTime) {
+      game.room++;
+      game.coins += 10 * game.room;
+      game.score += 100 * game.room;
+      enterRoom();
+    }
   }
 
   // Inimigos
@@ -1127,12 +1148,24 @@ function update(dt){
         spawnBoss();
         game.msg = 'BOSS ' + (game.bossesKilled + 1) + '/' + ev.bosses + '!'; game.msgT = 2.5;
       } else endRun(true);
+    } else if (game.mode === 'endless') {
+      game.room++;
+      game.coins += 10 * game.room;
+      game.score += 100 * game.room;
+      enterRoom();
     } else endRun(true);
   }
 }
 
 function endRun(victory){
   game.state = victory ? 'victory' : 'gameover';
+  if (game.mode === 'endless') {
+    if (!meta.rankings) meta.rankings = { rooms: 0, score: 0, combo: 0 };
+    meta.rankings.rooms = Math.max(meta.rankings.rooms, game.room);
+    meta.rankings.score = Math.max(meta.rankings.score, game.score);
+    meta.rankings.combo = Math.max(meta.rankings.combo, game.maxCombo || 0);
+    game.coins += 5 * game.room;
+  }
   if (game.mode === 'event') {
     const ev = EVENTS.find(e => e.id === game.eventId), dif = EVENT_DIFFS[game.eventDiff];
     let prog = 0;
@@ -1221,6 +1254,35 @@ function startEvent(ei, di){
   else { game.goalTime = ev.goal; game.msg = ev.name + ' (' + dif.name + ')'; }
   game.msgT = 3;
   meta.eventDiff = di; saveMeta();
+}
+
+// ------------------------------------------- /Modes · Endless (GDD 5.2) -----
+const ENDLESS_ROOM_TIME = 20;
+function startEndless(){
+  audioInit();
+  if (AC && AC.state === 'suspended') AC.resume();
+  resetRunState();
+  game.mode = 'endless';
+  game.room = 1;
+  game.state = 'playing';
+  enterRoom();
+}
+function enterRoom(){
+  game.roomT = 0;
+  game.endlessMul = 1 + 0.18 * (game.room - 1);
+  game.endlessMap = irand(1, MAPS.length);
+  enemies = []; ebullets = [];
+  const isFull = game.room % 25 === 0;
+  const isMini = !isFull && game.room % 10 === 0;
+  game.bossMini = isMini;
+  game.roomIsBoss = isMini || isFull;
+  if (game.roomIsBoss) {
+    spawnBoss();
+    game.msg = (isFull ? 'BOSS — SALA ' : 'MINI-BOSS — SALA ') + game.room; game.msgT = 3;
+  } else {
+    game.goalTime = ENDLESS_ROOM_TIME;
+    game.msg = 'SALA ' + game.room + ' — ' + MAPS[game.endlessMap - 1].name; game.msgT = 2.5;
+  }
 }
 
 // ------------------------------------------- /Run · Tutorial (GDD 7.3) -----
@@ -1455,6 +1517,10 @@ function drawHUD(){
   ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(16, 38, bw, 8);
   ctx.fillStyle = '#5bc8ff'; ctx.fillRect(16, 38, bw * clamp(game.xp / game.xpNext, 0, 1), 8);
   ctx.fillStyle = '#9fb0d0'; ctx.fillText('Nv. ' + game.level + '   Moedas: ' + game.coins + '   ' + Math.floor(game.time) + 's   Pontos: ' + game.score, 16, 62);
+  if (game.mode === 'endless') {
+    ctx.fillStyle = '#c05bff'; ctx.font = 'bold 12px monospace';
+    ctx.fillText('SALA ' + game.room + (game.roomIsBoss ? (game.bossMini ? ' — MINI-BOSS' : ' — BOSS') : ''), 16, 78);
+  }
   if (game.combo > 0) {
     ctx.textAlign = 'right';
     const big = game.combo >= 25;
@@ -1609,6 +1675,11 @@ function drawResults(){
     const ev = EVENTS.find(e => e.id === game.eventId);
     ctx.fillStyle = '#5bff8a'; ctx.font = 'bold 17px monospace';
     ctx.fillText(ev.name + ' (' + EVENT_DIFFS[game.eventDiff].name + ') — progresso ' + Math.round((game.eventProg || 0) * 100) + '% · marcos: ' + (game.eventMs || 0), W / 2, H / 2 - 118);
+  }
+  if (game.mode === 'endless') {
+    const rk = meta.rankings || { rooms: 0, score: 0, combo: 0 };
+    ctx.fillStyle = '#c05bff'; ctx.font = 'bold 17px monospace';
+    ctx.fillText('Sala alcançada: ' + game.room + ' (recorde: ' + rk.rooms + ')  ·  Maior combo: x' + (game.maxCombo || 0), W / 2, H / 2 - 118);
   }
   let y = H / 2 - 60;
   for (const r of rows) { ctx.fillText(r, W / 2, y); y += 26; }
@@ -1840,11 +1911,19 @@ function drawTabPlay(){
   if (!meta.tutorialDone) {
     uiBtn((W - bw) / 2, H - 182, bw, 52, '▶ TUTORIAL INTERATIVO (2 min)\nganha 1 arma Uncommon + 100 moedas', startTutorial, 'rgba(91,255,138,0.22)');
     uiBtn((W - bw) / 2, H - 118, bw, 50, '▶  SOBREVIVÊNCIA COM ' + HEROES[hid].name, startRun, 'rgba(91,255,138,0.15)');
+  } else if (campaignComplete()) {
+    const rk = meta.rankings || { rooms: 0, score: 0, combo: 0 };
+    uiBtn((W - bw) / 2, H - 182, bw, 52, '▶  SOBREVIVÊNCIA COM ' + HEROES[hid].name, startRun, 'rgba(91,255,138,0.15)');
+    uiBtn((W - bw) / 2, H - 118, bw, 52, '▶ ENDLESS — SALAS INFINITAS\nsala máxima: ' + rk.rooms, startEndless, 'rgba(192,91,255,0.18)');
+    ctx.fillStyle = '#c05bff'; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
+    ctx.fillText('Ranking local — sala ' + rk.rooms + ' · score ' + rk.score + ' · combo x' + rk.combo, W / 2, H - 46);
   } else {
     uiBtn((W - bw) / 2, H - 110, bw, 56, '▶  SOBREVIVÊNCIA COM ' + HEROES[hid].name, startRun, 'rgba(91,255,138,0.15)');
+    ctx.fillStyle = '#5a6480'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
+    ctx.fillText('🔒 Endless: complete a campanha (BOSS do mapa 8) para desbloquear', W / 2, H - 38);
   }
   ctx.fillStyle = '#5a6480'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
-  ctx.fillText('Moedas, shards, XP e equipamentos dropados na run são salvos ao terminar.', W / 2, H - 30);
+  ctx.fillText('Moedas, shards, XP e equipamentos dropados na run são salvos ao terminar.', W / 2, H - 22);
   ctx.textAlign = 'left';
 }
 

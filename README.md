@@ -50,7 +50,8 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 5.1 Desbloqueio progressivo | ✅ Fase seguinte libera ao completar a atual; mapa seguinte libera ao derrotar o BOSS anterior |
 | 5.1 Sistema de estrelas (1-3★) | ✅ 1★ completar · 2★ HP ≥ 50% · 3★ sem tomar dano |
 | 5.1 Drops | ✅ Escalam com mapa/fase; BOSS garante drop ≥ Raro |
-| 5.2 Endless | ⏳ Parcial: modo SOBREVIVÊNCIA disponível (BOSS aos 90s); rankings assíncronos ficam para a Fase 4 |
+| 5.2 Endless + rankings | ✅ Desbloqueado ao completar a campanha; salas infinitas de 20s com mapa temático aleatório, +18% de dificuldade por sala, mini-BOSS a cada 10 salas e BOSS completo a cada 25; ranking local persistido (maior sala, maior score, maior combo) exibido no menu e na tela de resultados |
+| 5.2 Sobrevivência clássica | ✅ Mantida no menu (BOSS aos 90s) |
 | 5.3 Eventos semanais (7 tipos) | ✅ Aba EVENTO: Horda Infinita (seg), Caça ao BOSS (ter, rush de 3 BOSSes), Corrida contra o Tempo (qua), Sem Dano (qui), Sniper (sex, alcance +80%), Caos (sáb, inimigos aleatórios), Recompensa Dupla (dom) — 4 dificuldades (Fácil a Nightmare, recompensa ×1,0 a ×3,5), marcos com bônus de moedas e recorde local por evento/dificuldade |
 | 6.3 Loja in-game | ✅ Aba LOJA: rotação diária determinística de 3 ofertas com desconto (materiais, shards, equipamentos garantidos), compra única por dia, renovada automaticamente |
 | 7.3 Tutorial interativo | ✅ 6 passos guiados (movimento, tiro automático, esquiva, coleta, level up, habilidade [E]) com banner no HUD, ~2 min; recompensa: 1 arma Uncommon + 100 moedas; botão no menu até concluir (uma vez só) |
@@ -71,7 +72,7 @@ node tests/run.js
 Bateria headless (sem dependências): monta um bundle temporário com stubs de DOM + RNG determinístico
 (LCG, seed fixa) + código do jogo + asserções, e roda tudo com `node`.
 
-31 testes em 7 grupos:
+36 testes em 8 grupos:
 - **Itens**: arma inicial, raridade→dano, custo de upgrade, nível máx 10×raridade, fusão, evolução
 - **Heróis**: escala de HP/dano, mecânica do Assassino (pós-esquiva), superaquecimento do Atirador
 - **Level up**: 3 escolhas, limite de 6 slots, cartas de fallback quando tudo está no máximo
@@ -83,10 +84,12 @@ Bateria headless (sem dependências): monta um bundle temporário com stubs de D
   recompensa escalando com dificuldade, inimigos mais fortes no Nightmare)
 - **Tutorial**: sequência completa dos 6 passos interativos até a recompensa
   (arma Uncommon + 100 moedas) e ausência de spawner fora dos passos
+- **Endless**: desbloqueio pela campanha, avanço de salas com limpeza, mini-BOSS/BOSS
+  nas salas 10/25, dificuldade escalando e rankings locais (sala, score, combo)
 
 ## Fora do escopo desta fase
-Eventos semanais, loja, refino de atributos, conjuntos (sets), tutorial, rankings online —
-planejados para as próximas fases conforme roadmap do GDD.
+Refino de atributos, conjuntos (sets), rankings online (servidor) e coop —
+planejados para as próximas fases conforme roadmap do GDD (rankings locais já implementados no Endless).
 
 ## Estrutura do código (espelha a seção 9.2)
 - `/Core`: loop, resize, input (teclado + touch), AudioManager (síntese), estado global

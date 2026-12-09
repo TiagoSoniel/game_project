@@ -341,4 +341,67 @@ test('tutorial: sem spawner de inimigos aleatórios fora dos passos', () => {
   assert.strictEqual(enemies.length, 0, 'nenhum inimigo surge sem o passo pedir');
 });
 
+console.log('— Endless Mode + rankings (GDD 5.2) —');
+test('Endless: desbloqueio exige a campanha principal completa', () => {
+  meta.prog.stars = {};
+  assert.ok(!campaignComplete(), 'campanha incompleta → bloqueado');
+  meta.prog.stars[stageKey(8, STAGES_PER_MAP - 1)] = 1;
+  assert.ok(campaignComplete(), 'BOSS do mapa 8 derrotado → desbloqueado');
+  meta.prog.stars = {};
+});
+test('Endless: salas avançam ao sobreviver e limpam a sala anterior', () => {
+  reseed(41);
+  startEndless();
+  assert.strictEqual(game.mode, 'endless');
+  assert.strictEqual(game.room, 1);
+  player.maxhp = 100000; player.hp = 100000;
+  spawnEnemyAt('grunt', 400, 300);
+  for (let i = 0; i < Math.ceil(20.5 / (1 / 60)); i++) {
+    if (game.state === 'levelup') chooseSkill(0);
+    if (game.state !== 'playing') break;
+    update(1 / 60);
+  }
+  assert.strictEqual(game.room, 2, 'sobreviver 20s avança para a sala 2');
+  assert.strictEqual(enemies.length, 0, 'sala nova começa limpa');
+  assert.ok(game.score >= 200, 'bônus de sala no score');
+});
+test('Endless: mini-BOSS na sala 10, BOSS completo na sala 25', () => {
+  reseed(42);
+  startEndless();
+  game.room = 10; enterRoom();
+  assert.ok(game.roomIsBoss && game.bossMini, 'sala 10 = mini-BOSS');
+  assert.ok(game.boss && !game.boss.dead, 'mini-BOSS ativo');
+  const miniHp = game.boss.maxhp;
+  game.room = 25; enterRoom();
+  assert.ok(game.roomIsBoss && !game.bossMini, 'sala 25 = BOSS completo');
+  assert.ok(game.boss.maxhp > miniHp, 'BOSS completo (' + Math.round(game.boss.maxhp) + ') > mini-BOSS (' + Math.round(miniHp) + ')');
+  game.room = 3; enterRoom();
+  assert.ok(!game.roomIsBoss, 'sala normal sem BOSS');
+  assert.strictEqual(game.goalTime, 20);
+});
+test('Endless: dificuldade escala com o número de salas', () => {
+  reseed(43);
+  startEndless();
+  spawnEnemyAt('grunt', 400, 300);
+  const hp1 = enemies[0].hp;
+  game.room = 6; enterRoom();
+  spawnEnemyAt('grunt', 400, 300);
+  const hp6 = enemies[0].hp;
+  assert.ok(hp6 > hp1, 'sala 6 (HP ' + hp6.toFixed(1) + ') > sala 1 (HP ' + hp1.toFixed(1) + ')');
+});
+test('Endless: rankings locais registram sala, score e maior combo', () => {
+  reseed(44);
+  startEndless();
+  game.room = 7; game.score = 500; game.maxCombo = 30;
+  endRun(false);
+  assert.strictEqual(meta.rankings.rooms, 7);
+  assert.ok(meta.rankings.score >= 500);
+  assert.strictEqual(meta.rankings.combo, 30);
+  startEndless();
+  game.room = 3; game.score = 100; game.maxCombo = 12;
+  endRun(false);
+  assert.strictEqual(meta.rankings.rooms, 7, 'recorde de sala não reduz');
+  assert.strictEqual(meta.rankings.combo, 30, 'recorde de combo não reduz');
+});
+
 console.log('\n' + passed + ' testes passaram.');
