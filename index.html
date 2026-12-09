@@ -1693,13 +1693,21 @@ function render(){
       ctx.globalAlpha = 1;
     }
 
-    ctx.fillStyle = '#ffe9b0';
     for (const b of bullets) {
-      ctx.fillStyle = b.boom ? '#ff9b3d' : b.gu ? '#c05bff' : (player.stats.evolved ? '#e8f6ff' : '#ffe9b0');
+      const col = b.boom ? '#ff9b3d' : b.gu ? '#c05bff' : (player.stats.evolved ? '#e8f6ff' : '#ffe9b0');
+      ctx.globalAlpha = 0.22; ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(b.x, b.y, (b.r || 4) * 2.4, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 0.45;
+      ctx.beginPath(); ctx.arc(b.x, b.y, (b.r || 4) * 1.5, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 1;
       ctx.beginPath(); ctx.arc(b.x, b.y, b.r || 4, 0, TAU); ctx.fill();
     }
-    ctx.fillStyle = '#ff6b9d';
-    for (const b of ebullets) { ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fill(); }
+    for (const b of ebullets) {
+      ctx.globalAlpha = 0.22; ctx.fillStyle = '#ff6b9d';
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 2.4, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fill();
+    }
 
     drawPlayer();
 
@@ -1730,6 +1738,11 @@ function render(){
   }
 
   ctx.restore();
+  if (game.state !== 'menu') {
+    const vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, H * 0.95);
+    vg.addColorStop(0, 'rgba(10,14,30,0)'); vg.addColorStop(1, 'rgba(10,14,30,0.34)');
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  }
 }
 
 function drawScenery(){
@@ -1737,19 +1750,54 @@ function drawScenery(){
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, th.sky[0]); g.addColorStop(1, th.sky[1]);
   ctx.fillStyle = g; ctx.fillRect(-40, -40, W + 80, H + 80);
-  ctx.fillStyle = th.sun; ctx.globalAlpha = 0.9;
-  ctx.beginPath(); ctx.arc(W - 130, 96, 34, 0, TAU); ctx.fill();
+  const sx = W - 130, sy = 96;
+  const halo = ctx.createRadialGradient(sx, sy, 10, sx, sy, 160);
+  halo.addColorStop(0, th.night ? 'rgba(200,190,255,0.55)' : 'rgba(255,240,180,0.8)');
+  halo.addColorStop(0.4, th.night ? 'rgba(180,170,240,0.25)' : 'rgba(255,225,150,0.35)');
+  halo.addColorStop(1, 'rgba(255,244,200,0)');
+  ctx.fillStyle = halo; ctx.fillRect(sx - 160, sy - 160, 320, 320);
+  const halo2 = ctx.createRadialGradient(sx, sy, 6, sx, sy, 62);
+  halo2.addColorStop(0, th.night ? 'rgba(230,225,255,0.5)' : 'rgba(255,252,220,0.75)');
+  halo2.addColorStop(1, 'rgba(255,250,210,0)');
+  ctx.fillStyle = halo2; ctx.fillRect(sx - 62, sy - 62, 124, 124);
+  ctx.fillStyle = th.sun; ctx.globalAlpha = 0.95;
+  ctx.beginPath(); ctx.arc(sx, sy, 34, 0, TAU); ctx.fill();
+  ctx.fillStyle = th.night ? 'rgba(240,238,255,0.55)' : 'rgba(255,255,235,0.8)';
+  ctx.beginPath(); ctx.arc(sx - 8, sy - 8, 22, 0, TAU); ctx.fill();
   ctx.globalAlpha = 1;
   if (th.night) {
     ctx.fillStyle = '#ffffff';
     for (let i = 0; i < 40; i++) {
-      ctx.globalAlpha = 0.25 + 0.5 * hash01(i * 11.1);
+      const tw = 0.4 + 0.4 * Math.sin(game.time * 2 + i * 1.7);
+      ctx.globalAlpha = Math.max(0.08, tw * (0.3 + 0.7 * hash01(i * 11.1)));
       ctx.fillRect(hash01(i * 3.7) * W, hash01(i * 7.3) * H * 0.5, 2, 2);
     }
     ctx.globalAlpha = 1;
   }
+  const cCol = th.night ? '#3a2a55' : '#ffffff';
+  const cA = th.night ? 0.14 : 0.8;
+  ctx.fillStyle = cCol;
+  for (let i = 0; i < 6; i++) {
+    const span = W + 300;
+    let cx = hash01(i * 9.7) * span - game.camX * 0.1 - game.time * (6 + hash01(i * 3.3) * 9);
+    cx = ((cx % span) + span) % span - 150;
+    const py = 46 + hash01(i * 5.9) * 150;
+    const cs = 0.7 + hash01(i * 2.9) * 0.8;
+    ctx.globalAlpha = cA * (0.55 + hash01(i * 7.7) * 0.45);
+    ctx.beginPath();
+    ctx.arc(cx, py, 22 * cs, 0, TAU);
+    ctx.arc(cx + 20 * cs, py - 9 * cs, 16 * cs, 0, TAU);
+    ctx.arc(cx + 38 * cs, py, 19 * cs, 0, TAU);
+    ctx.arc(cx + 18 * cs, py + 8 * cs, 17 * cs, 0, TAU);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
   drawParallax(th, th.far, 0.22, 1);
   drawParallax(th, th.mid, 0.45, 2);
+  const fog = ctx.createLinearGradient(0, groundY() - 90, 0, groundY() + 8);
+  fog.addColorStop(0, 'rgba(255,255,255,0)');
+  fog.addColorStop(1, th.night ? 'rgba(130,100,170,0.38)' : 'rgba(255,255,255,0.5)');
+  ctx.fillStyle = fog; ctx.fillRect(-40, groundY() - 90, W + 80, 100);
 }
 function drawParallax(th, color, factor, layer){
   const off = game.camX * factor;
@@ -1820,14 +1868,82 @@ function drawParallax(th, color, factor, layer){
 }
 function drawTerrain(){
   const th = theme(), gy = groundY(), x0 = game.camX - 60, w = W + 120;
-  ctx.fillStyle = th.ground[1]; ctx.fillRect(x0, gy + 12, w, GROUND_H);
-  ctx.fillStyle = th.ground[0]; ctx.fillRect(x0, gy, w, 14);
+  const gg = ctx.createLinearGradient(0, gy, 0, gy + GROUND_H);
+  gg.addColorStop(0, th.ground[0]); gg.addColorStop(1, th.ground[1]);
+  ctx.fillStyle = gg; ctx.fillRect(x0, gy, w, GROUND_H);
+  ctx.fillStyle = th.ground[0];
+  for (let i = 0; i < w / 14; i++) {
+    const bx = x0 + i * 14;
+    ctx.beginPath(); ctx.arc(bx + 7, gy + 2, 8, Math.PI, TAU); ctx.fill();
+  }
+  ctx.strokeStyle = th.ground[0]; ctx.lineWidth = 2;
+  for (let i = 0; i < w / 26; i++) {
+    const bx = x0 + i * 26 + hash01(i * 3.1 + Math.floor(x0 / 26)) * 14;
+    const gh = 5 + hash01(i * 7.7) * 6;
+    ctx.beginPath(); ctx.moveTo(bx, gy);
+    ctx.quadraticCurveTo(bx + 2, gy - gh * 0.6, bx + (hash01(i * 1.3) > 0.5 ? 3 : -3), gy - gh); ctx.stroke();
+  }
   ctx.fillStyle = 'rgba(0,0,0,0.14)';
-  for (let i = 0; i < 26; i++) ctx.fillRect(x0 + hash01(i * 5.1 + Math.floor(x0 / 97)) * w, gy + 26 + hash01(i * 2.3) * (GROUND_H - 32), 12, 4);
+  for (let i = 0; i < 34; i++) ctx.fillRect(x0 + hash01(i * 5.1 + Math.floor(x0 / 97)) * w, gy + 24 + hash01(i * 2.3) * (GROUND_H - 30), 12, 4);
+  ctx.fillStyle = 'rgba(255,255,255,0.1)';
+  for (let i = 0; i < 22; i++) ctx.fillRect(x0 + hash01(i * 9.3 + Math.floor(x0 / 61)) * w, gy + 20 + hash01(i * 4.7) * (GROUND_H - 26), 8, 3);
+  const slot = 130, first = Math.floor((x0 - 40) / slot);
+  for (let i = first; i < first + w / slot + 2; i++) {
+    const dx = i * slot + hash01(i * 12.9) * 80;
+    if (dx >= x0 && dx <= x0 + w) drawGroundDecor(th, dx, gy + 4, i);
+  }
   for (const pl of game.plats) {
-    ctx.fillStyle = th.plat[1]; ctx.fillRect(pl.x, pl.y, pl.w, pl.h);
-    ctx.fillStyle = th.plat[0]; ctx.fillRect(pl.x, pl.y, pl.w, 7);
-    ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(pl.x, pl.y, pl.w, 2);
+    const pg = ctx.createLinearGradient(0, pl.y, 0, pl.y + pl.h);
+    pg.addColorStop(0, th.plat[0]); pg.addColorStop(1, th.plat[1]);
+    ctx.fillStyle = pg;
+    roundRect(pl.x, pl.y, pl.w, pl.h, 6); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; roundRect(pl.x + 3, pl.y + 2, pl.w - 6, 5, 2.5); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    for (let i = 0; i < pl.w / 34; i++) {
+      const cx2 = pl.x + 8 + i * 34 + hash01(pl.x * 0.7 + i * 6.1) * 14;
+      const cy2 = pl.y + 10 + hash01(i * 3.7 + pl.y) * Math.max(3, pl.h - 16);
+      ctx.fillRect(cx2, cy2, 12, 3);
+      ctx.fillRect(cx2 + 9, cy2 + 3, 3, 5);
+    }
+    ctx.fillStyle = th.ground[0];
+    for (let i = 0; i < pl.w / 26; i++) {
+      const mx = pl.x + 6 + i * 26 + hash01(pl.x * 0.3 + i * 8.3) * 10;
+      ctx.beginPath(); ctx.arc(mx, pl.y + 3, 6, Math.PI, TAU); ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(10,14,30,0.5)'; ctx.lineWidth = 2;
+    roundRect(pl.x, pl.y, pl.w, pl.h, 6); ctx.stroke();
+  }
+}
+function drawGroundDecor(th, x, y, seed){
+  const r = hash01(seed * 3.7);
+  const kind = th.decor;
+  if (kind === 'ice' || kind === 'core' || kind === 'cave') {
+    const s = 8 + r * 10;
+    ctx.fillStyle = kind === 'ice' ? 'rgba(160,220,255,0.85)' : kind === 'cave' ? 'rgba(150,130,255,0.8)' : 'rgba(255,120,90,0.8)';
+    ctx.beginPath(); ctx.moveTo(x - s * 0.5, y); ctx.lineTo(x, y - s * 1.8); ctx.lineTo(x + s * 0.5, y); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.beginPath(); ctx.moveTo(x - s * 0.16, y); ctx.lineTo(x, y - s * 1.8); ctx.lineTo(x + s * 0.08, y); ctx.closePath(); ctx.fill();
+  } else if (kind === 'dunes' || kind === 'lava') {
+    const s = 5 + r * 7;
+    ctx.fillStyle = kind === 'lava' ? '#6b4444' : '#c9a86b';
+    ctx.beginPath(); ctx.ellipse(x, y - s * 0.4, s, s * 0.7, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    ctx.beginPath(); ctx.ellipse(x - s * 0.3, y - s * 0.7, s * 0.35, s * 0.25, 0, 0, TAU); ctx.fill();
+  } else if (r < 0.5) {
+    const s = 4 + r * 5;
+    ctx.fillStyle = '#e8dcc8'; ctx.fillRect(x - 1.5, y - s, 3, s);
+    ctx.fillStyle = kind === 'swamp' ? '#8a5bd7' : '#ff6b6b';
+    ctx.beginPath(); ctx.arc(x, y - s, s, Math.PI, TAU); ctx.fill();
+    ctx.globalAlpha = 0.7; ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(x - s * 0.35, y - s * 1.15, s * 0.18, 0, TAU); ctx.arc(x + s * 0.3, y - s * 1.05, s * 0.15, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
+  } else {
+    const s = 4 + r * 4;
+    ctx.strokeStyle = th.ground[0]; ctx.lineWidth = 2;
+    const dir = r > 0.75 ? 3 : -2;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 2, y - s, x + dir, y - s * 1.6); ctx.stroke();
+    ctx.fillStyle = ['#ffd45b', '#ff8bb0', '#8bd0ff', '#ffffff'][Math.floor(r * 4) % 4];
+    ctx.beginPath(); ctx.arc(x + dir, y - s * 1.6, 2.6, 0, TAU); ctx.fill();
   }
 }
 
@@ -1882,12 +1998,15 @@ function drawHeroFigure(x, y, sc, hid, face, walk, air){
   ctx.save(); ctx.translate(x + 4.5 * sc, y + 10 * sc); ctx.rotate(-swing * f * 0.6); roundRect(-2.5 * sc, 0, 5 * sc, 9 * sc, 2.4 * sc); ctx.fill(); ctx.restore();
   ctx.fillStyle = c.suit;
   roundRect(x - 8.5 * sc, y - 5 * sc + bob, 17 * sc, 16 * sc, 7 * sc); ctx.fill();
+  ctx.strokeStyle = 'rgba(10,14,30,0.55)'; ctx.lineWidth = 2 * sc;
+  roundRect(x - 8.5 * sc, y - 5 * sc + bob, 17 * sc, 16 * sc, 7 * sc); ctx.stroke();
   ctx.fillStyle = c.suit2; roundRect(x - 8.5 * sc, y + 6 * sc + bob, 17 * sc, 5 * sc, 2.5 * sc); ctx.fill();
   ctx.fillStyle = c.skin;
   ctx.save(); ctx.translate(x - f * 6 * sc, y - 1 * sc + bob); ctx.rotate(-swing * f * 0.5); roundRect(-2.2 * sc, -1 * sc, 4.4 * sc, 8 * sc, 2.2 * sc); ctx.fill(); ctx.restore();
   const hy = y - 17 * sc + bob;
   ctx.fillStyle = c.skin;
   ctx.beginPath(); ctx.arc(x + f * 1 * sc, hy, 11.5 * sc, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(10,14,30,0.55)'; ctx.lineWidth = 2 * sc; ctx.stroke();
   ctx.beginPath(); ctx.arc(x - f * 9.5 * sc, hy + 1 * sc, 2.6 * sc, 0, TAU); ctx.fill();
   ctx.fillStyle = c.hair;
   ctx.beginPath(); ctx.arc(x + f * 1 * sc, hy - 2 * sc, 11.8 * sc, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
@@ -1927,6 +2046,7 @@ function drawEnemy(e){
     ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x - e.r - 9, e.y - 4 - flap); ctx.quadraticCurveTo(e.x - e.r * 0.5, e.y - 2, e.x - e.r * 0.3, e.y + 3); ctx.closePath(); ctx.fill();
     ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x + e.r + 9, e.y - 4 - flap); ctx.quadraticCurveTo(e.x + e.r * 0.5, e.y - 2, e.x + e.r * 0.3, e.y + 3); ctx.closePath(); ctx.fill();
     ctx.beginPath(); ctx.ellipse(e.x, e.y, e.r * 0.82 * (1 + squish), e.r * 0.85 * (1 - squish), 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(10,14,30,0.5)'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.25)';
     ctx.beginPath(); ctx.ellipse(e.x, e.y + e.r * 0.35, e.r * 0.4, e.r * 0.28, 0, 0, TAU); ctx.fill();
     chibiEye(e.x - e.r * 0.28, e.y - e.r * 0.18, e.r * 0.3, f);
@@ -1941,6 +2061,8 @@ function drawEnemy(e){
     ctx.fillStyle = col;
     ctx.beginPath(); ctx.arc(e.x, e.y - e.r * 0.15, e.r, Math.PI, TAU); ctx.fill();
     ctx.fillRect(e.x - e.r, e.y - e.r * 0.2, e.r * 2, e.r * 0.25);
+    ctx.strokeStyle = 'rgba(10,14,30,0.5)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(e.x, e.y - e.r * 0.15, e.r, Math.PI, TAU); ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.4)';
     ctx.beginPath(); ctx.arc(e.x - e.r * 0.45, e.y - e.r * 0.55, e.r * 0.18, 0, TAU); ctx.arc(e.x + e.r * 0.35, e.y - e.r * 0.62, e.r * 0.13, 0, TAU); ctx.fill();
     ctx.beginPath(); ctx.moveTo(e.x - 3.5, e.y - e.r * 0.95); ctx.quadraticCurveTo(e.x, e.y - e.r - 9, e.x + 3.5, e.y - e.r * 0.95); ctx.closePath(); ctx.fill();
@@ -1952,6 +2074,7 @@ function drawEnemy(e){
     chibiShadow(e.x, e.y + e.r * 0.95, e.r * 0.8, e.r * 0.22);
     ctx.fillStyle = col;
     ctx.beginPath(); ctx.ellipse(e.x, e.y, e.r * (1 + squish), e.r * (1 - squish), 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(10,14,30,0.5)'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.22)';
     ctx.beginPath(); ctx.arc(e.x - e.r * 0.3, e.y - e.r * 0.35, e.r * 0.3, 0, TAU); ctx.fill();
     ctx.strokeStyle = '#5a3a12'; ctx.lineWidth = 2;
@@ -1970,6 +2093,7 @@ function drawEnemy(e){
     ctx.save(); ctx.translate(e.x - e.r * 0.55 + step, e.y + e.r * 0.62); roundRect(-3.5, -2, 7, 7, 3); ctx.fill(); ctx.restore();
     ctx.save(); ctx.translate(e.x + e.r * 0.55 - step, e.y + e.r * 0.62); roundRect(-3.5, -2, 7, 7, 3); ctx.fill(); ctx.restore();
     ctx.beginPath(); ctx.ellipse(e.x, e.y, e.r * (1 + squish), e.r * (1 - squish), 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(10,14,30,0.5)'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.28)';
     ctx.beginPath(); ctx.ellipse(e.x, e.y + e.r * 0.35, e.r * 0.45, e.r * 0.3, 0, 0, TAU); ctx.fill();
     if (e.elite || e.isMini) {
@@ -2004,6 +2128,7 @@ function drawBoss(b){
   ctx.save(); ctx.translate(b.x + b.r * 0.45, b.y + b.r * 0.75); roundRect(-8, -6, 16, 14, 6); ctx.fill(); ctx.restore();
   ctx.fillStyle = col;
   ctx.beginPath(); ctx.ellipse(b.x, b.y + b.r * 0.35, b.r * 0.8, b.r * 0.62 + breathe * 0.3, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(10,14,30,0.55)'; ctx.lineWidth = 3; ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,0.18)';
   ctx.beginPath(); ctx.ellipse(b.x, b.y + b.r * 0.55, b.r * 0.4, b.r * 0.28, 0, 0, TAU); ctx.fill();
   ctx.fillStyle = col;
@@ -2011,6 +2136,7 @@ function drawBoss(b){
   const hy = b.y - b.r * 0.42 - breathe;
   ctx.fillStyle = col;
   ctx.beginPath(); ctx.arc(b.x, hy, b.r * 0.78, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(10,14,30,0.55)'; ctx.lineWidth = 3; ctx.stroke();
   ctx.fillStyle = '#ffd45b';
   ctx.beginPath(); ctx.moveTo(b.x - b.r * 0.42, hy - b.r * 0.55); ctx.quadraticCurveTo(b.x - b.r * 0.78, hy - b.r * 1.05, b.x - b.r * 0.3, hy - b.r * 1.18); ctx.quadraticCurveTo(b.x - b.r * 0.32, hy - b.r * 0.82, b.x - b.r * 0.12, hy - b.r * 0.68); ctx.closePath(); ctx.fill();
   ctx.beginPath(); ctx.moveTo(b.x + b.r * 0.42, hy - b.r * 0.55); ctx.quadraticCurveTo(b.x + b.r * 0.78, hy - b.r * 1.05, b.x + b.r * 0.3, hy - b.r * 1.18); ctx.quadraticCurveTo(b.x + b.r * 0.32, hy - b.r * 0.82, b.x + b.r * 0.12, hy - b.r * 0.68); ctx.closePath(); ctx.fill();
