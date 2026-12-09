@@ -72,6 +72,7 @@ O jogo foi convertido de arena vertical para **platformer lateral** (referência
 - **2 personagens iniciais grátis**: BRUTUS (masculino, Tanque) e SOMBRA (feminina, Assassina), desenhados com figuras animadas (pernas, cabelo, headband) e paletas próprias
 - **Estilo chibi (referência Gunfire Hero)**: heróis com cabeça grande, dois olhos enormes com brilho, corpinho arredondado e arma na mão; monstros fofos e redondos com olhos grandes, pezinhos, barriga clara e sombra suave abaixo; elites com chifres e sobrancelhas bravas; BOSS demônio chibi com chifres curvos, presas e respiração animada
 - **Design desenhado para armas e equipamentos**: ícones próprios por tipo de arma (pistola, arco, rifle, besta, plasma + RAILGUN evoluída), peitoral de armadura e anéis de acessório, exibidos nos slots, inventário e cartas
+- **Texturas ricas**: céu com nuvens em puffs derivando com o tempo, sol/luar com halo radial em 2 camadas, estrelas cintilando à noite e névoa no horizonte; chão com grama de borda recortada, fios de grama, ruído em 2 camadas e decoração por tema (cristais, cogumelos, flores, pedras); plataformas de pedra com gradiente, faixa de highlight, rachaduras, musgo e contorno escuro; glow nos projéteis (aliados e inimigos), contornos escuros no herói/monstros/BOSS e vinheta radial nos cantos
 - Drops (moedas/gemas) caem com gravidade e quicam no chão; esquiva mantém janela de invencibilidade sem mover o herói sozinha
 
 ## Balanceamento (GDD §7.6)
