@@ -39,6 +39,7 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 4.1-4.3 Equipamentos: arma + armadura + acessório, 5 raridades, nível (máx. 10×raridade) | ✅ |
 | 4.3 Fusão: 3 itens do mesmo tipo/raridade → 1 superior | ✅ |
 | 4.4 Efeitos comportamentais | ✅ Raro: perfura +1 · Épico: ricocheteia +1 · Lendário: a cada 5 tiros, tiro explosivo · Acessórios condicionais (crítico, ímã, cura a cada 10 abates, escudo abaixo de 30% HP) · Armadura Épica+: -10% dano de projéteis |
+| 4.5 Conjuntos (sets) | ✅ 3 sets temáticos (Caçador, Guardião, Tempestade) em ~60% dos drops; bônus com 2 peças (menor) e 3 peças (maior): Caçador +10% dano / +20% vs elites·BOSS · Guardião +15% HP / -10% dano recebido · Tempestade +10% cadência / +1 salto de raio; conjuntos ativos e marcadores ◆ exibidos no inventário |
 | Evolução de arma (2.5.2) | ✅ Arma Raro+ no nível máx. + 2 Mat. Evo (drop do BOSS) → forma RAILGUN (dano ×1.8, perfura +3) |
 | 6.1 Economia persistente | ✅ Moedas, shards e materiais salvos em localStorage; drops da run entram no inventário ao terminar |
 | Menu de meta-progressão | ✅ Abas JOGAR / HERÓIS / EQUIPAMENTOS (equipar, melhorar, fundir, evoluir) |
@@ -75,7 +76,7 @@ node tests/run.js
 Bateria headless (sem dependências): monta um bundle temporário com stubs de DOM + RNG determinístico
 (LCG, seed fixa) + código do jogo + asserções, e roda tudo com `node`.
 
-43 testes em 10 grupos:
+47 testes em 11 grupos:
 - **Itens**: arma inicial, raridade→dano, custo de upgrade, nível máx 10×raridade, fusão, evolução
 - **Heróis**: escala de HP/dano, mecânica do Assassino (pós-esquiva), superaquecimento do Atirador
 - **Level up**: 3 escolhas, limite de 6 slots, cartas de fallback quando tudo está no máximo
@@ -93,9 +94,12 @@ Bateria headless (sem dependências): monta um bundle temporário com stubs de D
   conquistas com recompensa, sem duplicação, e persistência do maior combo
 - **Diárias + Missões**: streak de login com reset por dia pulado, rotação determinística
   das missões, progresso rastreado no fim da run (soma e máximo) e resgates únicos
+- **Conjuntos**: drops atribuem set válido, detecção de 2 peças, bônus de 2 peças dos
+  3 sets (dano/HP/cadência), +20% de dano em elite/BOSS com 3 peças do Caçador,
+  sets mistos não ativam bônus e integridade dos dados dos sets
 
 ## Fora do escopo desta fase
-Refino de atributos, conjuntos (sets), rankings online (servidor) e coop —
+Refino de atributos, rankings online (servidor) e coop —
 planejados para as próximas fases conforme roadmap do GDD (rankings locais já implementados no Endless).
 
 ## Estrutura do código (espelha a seção 9.2)

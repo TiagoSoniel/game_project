@@ -512,4 +512,59 @@ test('missão de máximo (combo) e semanal: 5 estágios → arma Épica', () => 
   assert.ok(!claimWeekly(), 'semanal só uma vez');
 });
 
+console.log('\n— Conjuntos (GDD 4.5) —');
+function eqSet(slot, setId){ return { id: 't_' + slot, type: slot, rar: 0, lvl: 1, evolved: false, name: 'Teste ' + slot, special: null, set: setId }; }
+test('makeItem atribui conjunto válido e activeSet detecta 2 peças', () => {
+  for (let i = 0; i < 40; i++) { const it = makeItem('armor', 0); assert.ok(it.set === null || !!SETS[it.set], 'set válido ou nulo'); }
+  meta.eq = { weapon: eqSet('weapon', null), armor: eqSet('armor', 'cacador'), acc: eqSet('acc', 'cacador') };
+  assert.strictEqual(equippedSetCount('cacador'), 2);
+  assert.deepStrictEqual(activeSet(), { id: 'cacador', count: 2 });
+});
+test('bônus de 2 peças: Caçador +10% dano, Guardião +15% HP, Tempestade +10% cadência', () => {
+  const eq0 = meta.eq;
+  meta.eq = { weapon: eqSet('weapon', null), armor: eqSet('armor', null), acc: eqSet('acc', null) };
+  recalcStats();
+  const baseDmg = player.stats.dmg, baseHp = player.maxhp, baseAs = player.stats.atkspd;
+  meta.eq = { weapon: eqSet('weapon', 'cacador'), armor: eqSet('armor', 'cacador'), acc: eqSet('acc', null) };
+  recalcStats();
+  assert.ok(Math.abs(player.stats.dmg - baseDmg * 1.10) < 0.01, 'dano x1.10 (' + player.stats.dmg + ' vs ' + baseDmg * 1.10 + ')');
+  meta.eq = { weapon: eqSet('weapon', null), armor: eqSet('armor', 'guardiao'), acc: eqSet('acc', 'guardiao') };
+  recalcStats();
+  assert.strictEqual(player.maxhp, Math.round(baseHp * 1.15), 'HP x1.15 (' + player.maxhp + ' vs ' + Math.round(baseHp * 1.15) + ')');
+  meta.eq = { weapon: eqSet('weapon', 'tempestade'), armor: eqSet('armor', null), acc: eqSet('acc', 'tempestade') };
+  recalcStats();
+  assert.ok(Math.abs(player.stats.atkspd - baseAs * 1.10) < 0.001, 'cadência x1.10');
+  meta.eq = eq0;
+  recalcStats();
+});
+test('3 peças do Caçador: +20% de dano em elite/BOSS; sets mistos não ativam', () => {
+  meta.eq = { weapon: eqSet('weapon', 'cacador'), armor: eqSet('armor', 'cacador'), acc: eqSet('acc', 'cacador') };
+  recalcStats();
+  assert.strictEqual(player.stats.setElite, 0.20);
+  reseed(61);
+  startStage(1, 0);
+  player.stats.crit = 0;
+  spawnEnemyAt('grunt', player.x + 120, player.y);
+  let e = enemies[0]; e.hp = 100; e.maxhp = 100;
+  damageEnemy(e, 10, { noStatus: true });
+  assert.strictEqual(Math.round(100 - e.hp), 10, 'grunt sem bônus');
+  e.dead = true;
+  spawnEnemyAt('elite', player.x + 120, player.y);
+  e = enemies.find(x => !x.dead); e.hp = 100; e.maxhp = 100;
+  damageEnemy(e, 10, { noStatus: true });
+  assert.strictEqual(Math.round(100 - e.hp), 12, 'elite toma +20% (' + Math.round(100 - e.hp) + ')');
+  meta.eq = { weapon: eqSet('weapon', 'cacador'), armor: eqSet('armor', 'guardiao'), acc: eqSet('acc', 'tempestade') };
+  assert.strictEqual(activeSet(), null, 'peças de sets diferentes não ativam bônus');
+});
+test('dados de conjuntos: 3 sets com bônus de 2 e 3 peças', () => {
+  assert.strictEqual(SET_KEYS.length, 3);
+  for (const k of SET_KEYS) {
+    const s = SETS[k];
+    assert.ok(s.name && s.color && s.bonus2 && s.bonus3, 'set ' + k + ' completo');
+  }
+  assert.ok(SETS.cacador.bonus3.includes('elites'));
+  assert.ok(SETS.guardiao.bonus3.includes('dano recebido'));
+  assert.ok(SETS.tempestade.bonus3.includes('salto'));
+});
+
 console.log('\n' + passed + ' testes passaram.');

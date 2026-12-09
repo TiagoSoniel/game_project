@@ -140,6 +140,19 @@ const RARITIES = [
 const WEAPON_NAMES = ['Pistola', 'Arco', 'Rifle', 'Besta', 'Canhão de Plasma'];
 const ARMOR_NAMES = ['Jaqueta', 'Colete', 'Armadura de Placas', 'Manto Rúnico'];
 const ACC_NAMES = ['Anel', 'Amuleto', 'Broche', 'Talismã'];
+
+// Conjuntos (GDD 4.5): 2 peças do mesmo conjunto = bônus menor; 3 peças = bônus maior
+const SETS = {
+  cacador:    { name: 'Caçador',    color: '#5bff8a', bonus2: '+10% de dano',                              bonus3: '+10% de dano · +20% de dano em elites/BOSS' },
+  guardiao:   { name: 'Guardião',   color: '#5bc8ff', bonus2: '+15% de HP máximo',                         bonus3: '+15% de HP máximo · -10% de dano recebido' },
+  tempestade: { name: 'Tempestade', color: '#c05bff', bonus2: '+10% de velocidade de ataque',              bonus3: '+10% de cadência · +1 salto de raio' },
+};
+const SET_KEYS = Object.keys(SETS);
+function equippedSetCount(setId){ return ['weapon', 'armor', 'acc'].filter(sl => meta.eq[sl] && meta.eq[sl].set === setId).length; }
+function activeSet(){
+  for (const k of SET_KEYS) { const n = equippedSetCount(k); if (n >= 2) return { id: k, count: n }; }
+  return null;
+}
 const ACC_LABELS = {
   crit: '+10% de crítico',
   magnet: '+50% raio de coleta',
@@ -192,7 +205,8 @@ function makeItem(type, rar){
   const names = type === 'weapon' ? WEAPON_NAMES : type === 'armor' ? ARMOR_NAMES : ACC_NAMES;
   const it = { id: newId(), type, rar, lvl: 1, evolved: false,
     name: names[Math.floor(Math.random() * names.length)],
-    special: type === 'acc' ? (rar >= 2 ? pick(['crit', 'magnet', 'cure10', 'shieldLow']) : pick(['crit', 'magnet'])) : null };
+    special: type === 'acc' ? (rar >= 2 ? pick(['crit', 'magnet', 'cure10', 'shieldLow']) : pick(['crit', 'magnet'])) : null,
+    set: Math.random() < 0.6 ? SET_KEYS[Math.floor(Math.random() * SET_KEYS.length)] : null };
   return it;
 }
 function itemMaxLvl(it){ return 10 * (it.rar + 1); }
@@ -489,8 +503,15 @@ function recalcStats(){
     dmg: itemDmg(w) * heroDmgMul(), atkspd: 1.6, range: 400, projspd: 560, crit: 0.12,
     pierce: 0, bounce: 0, blast: 0, frost: 0, venom: 0, chain: 0,
     armor: 0, healKill: 0, magnet: 110, luck: 0, shieldPct: 0, projArmor: 0,
-    projR: 4, evolved: !!(w && w.evolved),
+    projR: 4, evolved: !!(w && w.evolved), setElite: 0,
   };
+  // Bônus de conjunto (GDD 4.5): 2 peças = menor, 3 peças = maior
+  const act = activeSet();
+  if (act) {
+    if (act.id === 'cacador') { s.dmg *= 1.10; if (act.count >= 3) s.setElite = 0.20; }
+    else if (act.id === 'guardiao') { if (act.count >= 3) s.armor *= 0.90; }
+    else if (act.id === 'tempestade') { s.atkspd *= 1.10; if (act.count >= 3) s.chain += 1; }
+  }
   if (meta.selHero === 'vetes') { s.dmg *= 1.25; s.range = 500; }
   if (meta.selHero === 'sombra' && hero().stars >= 5) s.crit += 0.10;
   if (w) {
@@ -520,7 +541,7 @@ function recalcStats(){
   player.speed = heroDef().spd * (1 + 0.08 * L('speed'));
   player.maxDodge = 1 + L('dodge') + (meta.selHero === 'brutus' && hero().stars >= 5 ? 1 : 0);
   player.heatMax = 10 + (meta.selHero === 'vetes' && hero().stars >= 3 ? 3 : 0);
-  const newMax = heroHp() + itemHp(a);
+  const newMax = Math.round((heroHp() + itemHp(a)) * (act && act.id === 'guardiao' ? 1.15 : 1));
   const diff = newMax - player.maxhp;
   player.maxhp = newMax;
   if (diff > 0) player.hp += diff;
@@ -644,6 +665,7 @@ function damageEnemy(e, dmg, opts){
   const crit = opts.forceCrit || Math.random() < player.stats.crit;
   let d = dmg * (crit ? 2 : 1);
   if (opts.ricochetFrozen) d *= 2;
+  if (player.stats.setElite && (e.elite || e.isBoss)) d *= 1 + player.stats.setElite;
   e.hp -= d;
   e.flash = 0.08;
   addText(e.x + rand(-8, 8), e.y - e.r - 6, Math.round(d), crit ? '#ffd45b' : '#ffffff', crit ? 20 : 14);
@@ -2145,7 +2167,7 @@ function drawTabPlay(){
     ctx.font = 'bold 12px monospace';
     ctx.fillText(label + ': ' + (it ? it.name + (it.evolved ? ' ⚡' : '') + ' (Nv.' + it.lvl + ')' : '—'), ex + 12, sy + 20);
     ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace';
-    if (it) ctx.fillText(itemDesc(it), ex + 12, sy + 40);
+    if (it) ctx.fillText(itemDesc(it) + (it.set ? ' · ◆ ' + SETS[it.set].name : ''), ex + 12, sy + 40);
     sy += 60;
   }
   const bw = 300;
@@ -2204,8 +2226,16 @@ function drawTabGear(){
     if (it) { ctx.fillStyle = '#9fb0d0'; ctx.font = '10px monospace'; ctx.fillText('Nv.' + it.lvl + '/' + itemMaxLvl(it) + ' · ' + RARITIES[it.rar].name, sx + 10, 172); uiRects.push({ x: sx, y: 116, w: 170, h: 76, fn: () => { meta.selItem = it.id; } }); }
     sx += 180;
   }
+  const act = activeSet();
+  if (act) {
+    ctx.fillStyle = SETS[act.id].color; ctx.font = 'bold 11px monospace';
+    ctx.fillText('◆ CONJUNTO ATIVO: ' + SETS[act.id].name.toUpperCase() + ' (' + act.count + '/3) — ' + (act.count >= 3 ? SETS[act.id].bonus3 : SETS[act.id].bonus2), 20, 206);
+  } else {
+    ctx.fillStyle = '#5a6480'; ctx.font = '11px monospace';
+    ctx.fillText('Conjuntos: equipe 2-3 peças do mesmo conjunto (◆) para ganhar bônus.', 20, 206);
+  }
   // Inventário
-  const gx = 20, gy = 210, tile = 84, perRow = Math.max(3, Math.floor((W - 40) / (tile + 8)));
+  const gx = 20, gy = 222, tile = 84, perRow = Math.max(3, Math.floor((W - 40) / (tile + 8)));
   ctx.fillStyle = '#fff'; ctx.font = 'bold 13px monospace';
   ctx.fillText('INVENTÁRIO (' + meta.inv.length + '/30)', gx, gy - 8);
   const maxRows = Math.max(1, Math.floor((H - gy - 170) / (tile + 8)));
@@ -2220,6 +2250,7 @@ function drawTabGear(){
     ctx.fillText({ weapon: 'ARMA', armor: 'ARMAD.', acc: 'ACESS.' }[it.type] + ' Nv.' + it.lvl, ix + tile / 2, iy + 40);
     ctx.fillStyle = '#5a6480'; ctx.font = '9px monospace';
     ctx.fillText(RARITIES[it.rar].name, ix + tile / 2, iy + 58);
+    if (it.set) { ctx.fillStyle = SETS[it.set].color; ctx.fillText('◆ ' + SETS[it.set].name, ix + tile / 2, iy + 74); }
     ctx.textAlign = 'left';
     uiRects.push({ x: ix, y: iy, w: tile, h: tile, fn: () => { meta.selItem = it.id; } });
   });
@@ -2235,6 +2266,7 @@ function drawTabGear(){
   } else {
     ctx.fillStyle = RARITIES[sel.rar].color; ctx.font = 'bold 15px monospace';
     ctx.fillText(sel.name + (sel.evolved ? ' ⚡ RAILGUN' : '') + ' — ' + RARITIES[sel.rar].name + ' · Nv. ' + sel.lvl + '/' + itemMaxLvl(sel), 34, py + 26);
+    if (sel.set) { ctx.fillStyle = SETS[sel.set].color; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'right'; ctx.fillText('◆ Conjunto: ' + SETS[sel.set].name, W - 34, py + 26); ctx.textAlign = 'left'; }
     ctx.fillStyle = '#9fb0d0'; ctx.font = '12px monospace';
     ctx.fillText(itemDesc(sel), 34, py + 48);
     const by = py + 68, bw2 = Math.min(190, (W - 80) / 4 - 10);
