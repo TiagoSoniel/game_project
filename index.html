@@ -12,7 +12,7 @@
 </head>
 <body>
 <canvas id="game"></canvas>
-<div id="hint">WASD/Setas: mover · Espaço/Shift: esquiva · 1/2/3: escolher habilidade · M: reduzir shake · R: reiniciar</div>
+<div id="hint">WASD/Setas: mover · Espaço/Shift: esquiva · E: habilidade do herói · 1/2/3: escolher habilidade · M: shake · R: reiniciar</div>
 <script>
 "use strict";
 // ============================================================================
@@ -48,7 +48,8 @@ window.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyM') settings.reduceShake = !settings.reduceShake;
-  if (e.code === 'KeyR' && (game.state === 'gameover' || game.state === 'victory')) startRun();
+  if (e.code === 'KeyE') useAbility();
+  if (e.code === 'KeyR' && (game.state === 'gameover' || game.state === 'victory')) { game.state = 'menu'; }
   if (game.state === 'levelup') {
     if (e.code === 'Digit1') chooseSkill(0);
     if (e.code === 'Digit2') chooseSkill(1);
@@ -67,7 +68,9 @@ function onTouchStart(e){
     } else if (t.clientX >= W / 2 && touch.dodgeId === null) {
       touch.dodgeId = t.identifier;
       if (game.state === 'levelup') chooseSkillFromTap(t.clientX, t.clientY);
-      else if (game.state === 'menu' || game.state === 'gameover' || game.state === 'victory') startRun();
+      else if (game.state === 'menu') clickMenu(t.clientX, t.clientY);
+      else if (game.state === 'gameover' || game.state === 'victory') game.state = 'menu';
+      else if (t.clientX >= W - 76 && t.clientY >= 70 && t.clientX <= W - 20 && t.clientY <= 126) useAbility();
       else tryDodge();
     }
   }
@@ -91,8 +94,10 @@ cv.addEventListener('touchmove', onTouchMove, { passive: false });
 cv.addEventListener('touchend', onTouchEnd);
 cv.addEventListener('touchcancel', onTouchEnd);
 cv.addEventListener('mousedown', e => {
-  if (game.state === 'levelup') chooseSkillFromTap(e.clientX, e.clientY);
-  else if (game.state === 'menu' || game.state === 'gameover' || game.state === 'victory') startRun();
+  if (game.state === 'menu') { clickMenu(e.clientX, e.clientY); return; }
+  if (game.state === 'levelup') { chooseSkillFromTap(e.clientX, e.clientY); return; }
+  if (game.state === 'gameover' || game.state === 'victory') { game.state = 'menu'; return; }
+  if (game.state === 'playing' && e.clientX >= W - 76 && e.clientY >= 70 && e.clientX <= W - 20 && e.clientY <= 126) useAbility();
 });
 const mouse = { x: 0, y: 0 };
 
@@ -122,6 +127,96 @@ function sfx(type, pitch){
   }
 }
 function vibrate(ms){ if (navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} }
+
+// ------------------------------------------------------- /Progression ------
+// Economia persistente: moedas, shards, materiais, heróis, equipamentos (localStorage)
+const RARITIES = [
+  { name: 'Comum',    color: '#9fb0d0', mul: 1.0 },
+  { name: 'Incomum',  color: '#5bff8a', mul: 1.25 },
+  { name: 'Raro',     color: '#5bc8ff', mul: 1.6 },
+  { name: 'Épico',    color: '#c05bff', mul: 2.1 },
+  { name: 'Lendário', color: '#ffd45b', mul: 2.8 },
+];
+const WEAPON_NAMES = ['Pistola', 'Arco', 'Rifle', 'Besta', 'Canhão de Plasma'];
+const ARMOR_NAMES = ['Jaqueta', 'Colete', 'Armadura de Placas', 'Manto Rúnico'];
+const ACC_NAMES = ['Anel', 'Amuleto', 'Broche', 'Talismã'];
+const ACC_LABELS = {
+  crit: '+10% de crítico',
+  magnet: '+50% raio de coleta',
+  cure10: 'Cura 5% do HP a cada 10 abates',
+  shieldLow: 'Abaixo de 30% HP: escudo de 20% (1x por run)',
+};
+
+const HEROES = {
+  brutus: { name: 'BRUTUS', role: 'Tanque', cost: 0, hp: 140, spd: 210,
+    mech: 'Dano aumenta até +60% perto do inimigo · esquivar ganha escudo',
+    act: 'Onda de Choque', actCd: 20,
+    trait3: '3★: -15% de dano recebido', trait5: '5★: +1 carga de esquiva' },
+  sombra: { name: 'SOMBRA', role: 'Assassino', cost: 600, hp: 90, spd: 265,
+    mech: 'Após esquivar, próximo tiro: crítico garantido + perfura 2',
+    act: 'Golpe Fantasma', actCd: 15,
+    trait3: '3★: esquiva recarrega mais rápido', trait5: '5★: +10% de crítico' },
+  vetes:  { name: 'VETES', role: 'Atirador', cost: 1500, hp: 100, spd: 230,
+    mech: 'Gerencia o calor da arma (superaquece e trava 1s) · +25% dano, alcance 500',
+    act: 'Rajada Rápida', actCd: 25,
+    trait3: '3★: +3 de capacidade de calor', trait5: '5★: +15% de dano' },
+};
+
+let idSeq = 1;
+function newId(){ return idSeq++; }
+function pickRarity(){
+  const r = Math.random() * 100;
+  if (r < 50) return 0; if (r < 78) return 1; if (r < 92) return 2; if (r < 98) return 3; return 4;
+}
+function makeItem(type, rar){
+  const names = type === 'weapon' ? WEAPON_NAMES : type === 'armor' ? ARMOR_NAMES : ACC_NAMES;
+  const it = { id: newId(), type, rar, lvl: 1, evolved: false,
+    name: names[Math.floor(Math.random() * names.length)],
+    special: type === 'acc' ? (rar >= 2 ? pick(['crit', 'magnet', 'cure10', 'shieldLow']) : pick(['crit', 'magnet'])) : null };
+  return it;
+}
+function itemMaxLvl(it){ return 10 * (it.rar + 1); }
+function upgradeCost(it){ return 20 * it.lvl * (it.rar + 1); }
+function starCost(st){ return (st + 1) * 5; }
+function itemDmg(it){ if (!it) return 8; let d = 8 * RARITIES[it.rar].mul * (1 + 0.12 * (it.lvl - 1)); if (it.evolved) d *= 1.8; return d; }
+function itemHp(it){ if (!it) return 0; return Math.round(20 * RARITIES[it.rar].mul * (1 + 0.15 * (it.lvl - 1))); }
+function itemDesc(it){
+  if (it.type === 'weapon') {
+    const parts = ['Dano ' + Math.round(itemDmg(it))];
+    if (it.rar >= 2) parts.push('perfura +1');
+    if (it.rar >= 3) parts.push('ricocheteia +1');
+    if (it.rar >= 4) parts.push('a cada 5 tiros, tiro explosivo');
+    if (it.evolved) parts.push('RAILGUN: perfura +3, dano x1.8');
+    return parts.join(' · ');
+  }
+  if (it.type === 'armor') {
+    const parts = ['+' + itemHp(it) + ' HP máx.'];
+    if (it.rar >= 3) parts.push('-10% dano de projéteis');
+    return parts.join(' · ');
+  }
+  return ACC_LABELS[it.special] || 'Acessório';
+}
+function hero(){ return meta.heroes[meta.selHero]; }
+function heroDef(){ return HEROES[meta.selHero]; }
+function heroHp(){ return Math.round(heroDef().hp * (1 + 0.04 * (hero().level - 1)) * (1 + 0.08 * hero().stars)); }
+function heroDmgMul(){ return (1 + 0.04 * (hero().level - 1)) * (1 + 0.08 * hero().stars) * (meta.selHero === 'vetes' && hero().stars >= 5 ? 1.15 : 1); }
+
+let meta = null;
+function defaultMeta(){
+  const m = { coins: 100, shards: 0, evoMat: 0, bossKills: 0,
+    selHero: 'brutus', tab: 'play', selItem: null,
+    heroes: { brutus: { unlocked: true, level: 1, xp: 0, stars: 0 },
+              sombra: { unlocked: false, level: 1, xp: 0, stars: 0 },
+              vetes:  { unlocked: false, level: 1, xp: 0, stars: 0 } },
+    inv: [], eq: { weapon: null, armor: null, acc: null } };
+  m.eq.weapon = makeItem('weapon', 0);
+  return m;
+}
+function saveMeta(){ try { localStorage.setItem('autostrike_meta2', JSON.stringify(meta)); } catch (e) {} }
+function loadMeta(){
+  try { const s = localStorage.getItem('autostrike_meta2'); if (s) { meta = JSON.parse(s); return; } } catch (e) {}
+  meta = defaultMeta(); saveMeta();
+}
 
 // ---------------------------------------------------------------- /Data ----
 const SKILLS = {
@@ -159,10 +254,11 @@ function resetRunState(){
   game = { state: 'menu', time: 0, kills: 0, coins: 0, score: 0, level: 1, xp: 0, xpNext: 8,
     shake: 0, hitstop: 0, combo: 0, comboTimer: 0, comboBuff: 0, nextMilestone: 0,
     eventTimer: 25, spawnTimer: 1, bossSpawned: false, boss: null, bossDefeated: 0,
-    choices: [], msg: null, msgT: 0 };
+    choices: [], msg: null, msgT: 0, runDrops: [], shardsGained: 0, heroXpGain: 0, leveledUp: false };
   player = { x: W / 2, y: H / 2, r: 14, hp: 100, maxhp: 100, shield: 0, maxshield: 0, shieldDelay: 0,
     speed: 230, dirx: 0, diry: 1, dodgeT: 0, dodgeCd: 0, maxDodge: 1, iframe: 0, fireTimer: 0,
-    stats: {}, buffs: { rapid: 0, power: 0 }, trail: [] };
+    heat: 0, heatMax: 10, lockT: 0, actCd: 0, assassinNext: false, cureCount: 0, shieldLowUsed: false,
+    shotCount: 0, stats: {}, buffs: { rapid: 0, power: 0 }, trail: [] };
   enemies = []; bullets = []; ebullets = []; gems = []; coins = []; particles = []; texts = []; pickups = []; chains = [];
   owned = {};
   recalcStats();
@@ -170,11 +266,25 @@ function resetRunState(){
 }
 
 function recalcStats(){
+  const w = meta.eq.weapon, a = meta.eq.armor, c = meta.eq.acc;
   const s = {
-    dmg: 10, atkspd: 1.6, range: 400, projspd: 560, crit: 0.12,
+    dmg: itemDmg(w) * heroDmgMul(), atkspd: 1.6, range: 400, projspd: 560, crit: 0.12,
     pierce: 0, bounce: 0, blast: 0, frost: 0, venom: 0, chain: 0,
-    armor: 0, healKill: 0, magnet: 110, luck: 0, shieldPct: 0,
+    armor: 0, healKill: 0, magnet: 110, luck: 0, shieldPct: 0, projArmor: 0,
+    projR: 4, evolved: !!(w && w.evolved),
   };
+  if (meta.selHero === 'vetes') { s.dmg *= 1.25; s.range = 500; }
+  if (meta.selHero === 'sombra' && hero().stars >= 5) s.crit += 0.10;
+  if (w) {
+    if (w.rar >= 2) s.pierce += 1;
+    if (w.rar >= 3) s.bounce += 1;
+    if (w.evolved) { s.pierce += 3; s.projR = 7; }
+  }
+  if (a && a.rar >= 3) s.projArmor = 0.10;
+  if (c) {
+    if (c.special === 'crit') s.crit += 0.10;
+    if (c.special === 'magnet') s.magnet *= 1.5;
+  }
   const L = id => owned[id] || 0;
   s.pierce += L('pierce');
   s.bounce += L('ricochet');
@@ -183,13 +293,20 @@ function recalcStats(){
   s.venom += 2 + L('venom');
   s.chain += L('chain');
   s.atkspd *= 1 + 0.15 * L('atkspd');
-  s.armor = 1 - 0.08 * L('armor');
+  s.armor = 1 - 0.08 * L('armor') - (meta.selHero === 'brutus' && hero().stars >= 3 ? 0.15 : 0);
   s.healKill = 0.02 * L('healKill');
   s.shieldPct = 0.08 * L('shield');
+  if (meta.selHero === 'brutus') s.shieldPct = Math.max(s.shieldPct, 0.25);
   s.magnet = 110 * (1 + 0.35 * L('magnet'));
   s.luck = 0.10 * L('luck');
-  player.speed = 230 * (1 + 0.08 * L('speed'));
-  player.maxDodge = 1 + L('dodge');
+  player.speed = heroDef().spd * (1 + 0.08 * L('speed'));
+  player.maxDodge = 1 + L('dodge') + (meta.selHero === 'brutus' && hero().stars >= 5 ? 1 : 0);
+  player.heatMax = 10 + (meta.selHero === 'vetes' && hero().stars >= 3 ? 3 : 0);
+  const newMax = heroHp() + itemHp(a);
+  const diff = newMax - player.maxhp;
+  player.maxhp = newMax;
+  if (diff > 0) player.hp += diff;
+  player.hp = Math.min(player.hp, player.maxhp);
   player.maxshield = Math.round(player.maxhp * s.shieldPct);
   if (player.shield > player.maxshield) player.shield = player.maxshield;
   player.stats = s;
@@ -226,11 +343,17 @@ function findTarget(){
 }
 
 function fire(){
+  if (player.lockT > 0) return;
   const t = findTarget();
   if (!t) return;
   const s = player.stats;
   const dx = t.x - player.x, dy = t.y - player.y, d = Math.hypot(dx, dy) || 1;
   player.dirx = dx / d; player.diry = dy / d;
+  // Mecânica do Tanque: dano cresce com a proximidade (até +60%)
+  const proxMul = meta.selHero === 'brutus' ? 1 + 0.6 * clamp(1 - (d - 80) / 220, 0, 1) : 1;
+  const w = meta.eq.weapon;
+  player.shotCount++;
+  const boomShot = w && w.rar >= 4 && player.shotCount % 5 === 0;
   const n = player.buffs.rapid > 0 ? 3 : 1;
   const spread = n > 1 ? 0.14 : 0;
   for (let i = 0; i < n; i++) {
@@ -238,10 +361,57 @@ function fire(){
     bullets.push({
       x: player.x + Math.cos(a) * 16, y: player.y + Math.sin(a) * 16,
       vx: Math.cos(a) * s.projspd, vy: Math.sin(a) * s.projspd,
-      dmg: s.dmg * dmgMul(), pierce: s.pierce, bounce: s.bounce, hit: new Set(), life: 1.2,
+      dmg: s.dmg * dmgMul() * proxMul, pierce: s.pierce, bounce: s.bounce,
+      hit: new Set(), life: 1.2, r: s.projR, boom: boomShot, gu: false,
     });
   }
+  // Mecânica do Assassino: após esquivar, crítico garantido + perfura 2
+  if (player.assassinNext) {
+    const b = bullets[bullets.length - 1];
+    b.gu = true; b.pierce = s.pierce + 2;
+    player.assassinNext = false;
+  }
+  // Mecânica do Atirador: calor/superaquecimento
+  if (meta.selHero === 'vetes') {
+    player.heat++;
+    if (player.heat >= player.heatMax) { player.lockT = 1; player.heat = 0; sfx('boom'); addText(player.x, player.y - 30, 'SUPERAQUECEU', '#ff9b3d', 15); }
+  }
   sfx('shoot');
+}
+
+// Habilidade ativa do herói (tecla E / botão touch)
+function useAbility(){
+  if (game.state !== 'playing' || player.actCd > 0) return;
+  const s = player.stats, h = meta.selHero;
+  if (h === 'brutus') {
+    particles.push({ x: player.x, y: player.y, vx: 0, vy: 0, t: 0.35, max: 0.35, color: '#ffd45b', size: 160, ring: true });
+    for (const e of enemies) {
+      const d = Math.hypot(e.x - player.x, e.y - player.y);
+      if (d < 160) {
+        damageEnemy(e, s.dmg * 2.5 * dmgMul(), {});
+        const kx = (e.x - player.x) / (d || 1), ky = (e.y - player.y) / (d || 1);
+        e.x += kx * 90; e.y += ky * 90;
+      }
+    }
+    sfx('boom'); shake(8); vibrate(60);
+  } else if (h === 'sombra') {
+    const dx = player.dirx, dy = player.diry;
+    burst(player.x, player.y, '#c05bff', 20, 260);
+    for (let step = 0; step <= 220; step += 40) {
+      const px = player.x + dx * step, py = player.y + dy * step;
+      for (const e of enemies) if (dist2(px, py, e.x, e.y) < 60 * 60) damageEnemy(e, s.dmg * 2 * dmgMul(), {});
+    }
+    player.x = clamp(player.x + dx * 220, 16, W - 16);
+    player.y = clamp(player.y + dy * 220, 16, H - 16);
+    player.iframe = Math.max(player.iframe, 0.5);
+    burst(player.x, player.y, '#c05bff', 20, 260);
+    sfx('dodge'); vibrate(40);
+  } else {
+    player.buffs.rapid = 3; player.lockT = 0; player.heat = 0;
+    addText(player.x, player.y - 30, 'RAJADA!', '#ffd45b', 18);
+    sfx('combo');
+  }
+  player.actCd = heroDef().actCd;
 }
 
 function dmgMul(){
@@ -253,7 +423,7 @@ function dmgMul(){
 function damageEnemy(e, dmg, opts){
   opts = opts || {};
   if (e.dead) return;
-  const crit = Math.random() < player.stats.crit;
+  const crit = opts.forceCrit || Math.random() < player.stats.crit;
   let d = dmg * (crit ? 2 : 1);
   if (opts.ricochetFrozen) d *= 2;
   e.hp -= d;
@@ -325,8 +495,30 @@ function killEnemy(e){
   if (e.elite) {
     for (let i = 0; i < 5; i++) coins.push({ x: e.x + rand(-20, 20), y: e.y + rand(-20, 20), vx: rand(-100, 100), vy: rand(-100, 100), t: 0, val: irand(3, 6) });
     pickups.push({ x: e.x, y: e.y, type: 'chest', t: 0 });
+    if (Math.random() < 0.4) { game.shardsGained++; addText(e.x, e.y - 20, '+1 SHARD', '#c05bff', 14); }
+    if (Math.random() < 0.15) dropEquipment(e.x, e.y, 3);
   }
+  const acc = meta.eq.acc;
+  if (acc && acc.special === 'cure10') {
+    player.cureCount++;
+    if (player.cureCount >= 10) { player.cureCount = 0; player.hp = Math.min(player.maxhp, player.hp + player.maxhp * 0.05); addText(player.x, player.y - 30, '+5% HP', '#5bff8a', 14); }
+  }
+  if (!e.elite && Math.random() < 0.015 * (1 + player.stats.luck)) dropEquipment(e.x, e.y, pickRarity());
   game.score += e.elite ? 25 : 5;
+}
+
+function dropEquipment(x, y, rar){
+  const type = pick(['weapon', 'armor', 'acc']);
+  pickups.push({ x, y, type: 'equip', item: makeItem(type, rar), t: 0 });
+}
+
+function pickUpEquip(p){
+  const it = p.item;
+  game.runDrops.push(it);
+  game.msg = RARITIES[it.rar].name.toUpperCase() + ': ' + it.name;
+  game.msgT = 2.2;
+  sfx('level'); shake(3); vibrate(50);
+  burst(p.x, p.y, RARITIES[it.rar].color, 26, 280);
 }
 
 // ComboSystem: marcos com bônus temporário + drop garantido
@@ -342,9 +534,18 @@ function checkComboMilestone(){
   }
 }
 
-function hurtPlayer(dmg){
+function hurtPlayer(dmg, opts){
   if (player.iframe > 0 || player.dodgeT > 0 || game.state !== 'playing') return;
+  opts = opts || {};
   let d = dmg * player.stats.armor;
+  if (opts.isProj) d *= (1 - (player.stats.projArmor || 0));
+  const acc = meta.eq.acc;
+  if (acc && acc.special === 'shieldLow' && !player.shieldLowUsed && player.hp < player.maxhp * 0.3) {
+    player.shieldLowUsed = true;
+    player.shield = Math.max(player.shield, player.maxhp * 0.2);
+    addText(player.x, player.y - 30, 'ESCUDO!', '#5bc8ff', 18);
+    burst(player.x, player.y, '#5bc8ff', 18, 240);
+  }
   if (player.shield > 0) {
     const abs = Math.min(player.shield, d);
     player.shield -= abs; d -= abs;
@@ -366,7 +567,12 @@ function tryDodge(){
   if (game.state !== 'playing') return;
   if (player.dodgeCd > 0 || player.dodgeT > 0) return;
   player.dodgeT = 0.22;
-  player.dodgeCd = 1.0;
+  player.dodgeCd = meta.selHero === 'sombra' && hero().stars >= 3 ? 0.7 : 1.0;
+  if (meta.selHero === 'brutus') {
+    player.shield = Math.min(player.maxshield, player.shield + player.maxhp * 0.12);
+    burst(player.x, player.y, '#5bc8ff', 8, 140);
+  }
+  if (meta.selHero === 'sombra') player.assassinNext = true;
   sfx('dodge'); vibrate(30);
   burst(player.x, player.y, '#9be8ff', 12, 180);
 }
@@ -626,6 +832,8 @@ function update(dt){
 
   player.buffs.rapid = Math.max(0, player.buffs.rapid - dt);
   player.buffs.power = Math.max(0, player.buffs.power - dt);
+  player.actCd = Math.max(0, player.actCd - dt);
+  player.lockT = Math.max(0, player.lockT - dt);
 
   // Escudo regenerativo fora de combate
   player.shieldDelay = Math.max(0, player.shieldDelay - dt);
@@ -716,7 +924,8 @@ function update(dt){
       if (dist2(b.x, b.y, e.x, e.y) < rr * rr) {
         b.hit.add(e);
         const frozenHit = e.frozen > 0 && b.bounce > 0 && (owned.frost || 0) >= 3;
-        damageEnemy(e, b.dmg, { ricochetFrozen: frozenHit });
+        damageEnemy(e, b.dmg, { ricochetFrozen: frozenHit, forceCrit: b.gu });
+        if (b.boom) { explode(b.x, b.y, 70, b.dmg * 1.2, e); b.boom = false; }
         if (b.pierce > 0) b.pierce--;
         else if (b.bounce > 0) {
           b.bounce--;
@@ -741,7 +950,7 @@ function update(dt){
   for (const b of ebullets) {
     b.life -= dt;
     b.x += b.vx * dt; b.y += b.vy * dt;
-    if (dist2(b.x, b.y, player.x, player.y) < (b.r + player.r) * (b.r + player.r)) { hurtPlayer(b.dmg); b.life = 0; }
+    if (dist2(b.x, b.y, player.x, player.y) < (b.r + player.r) * (b.r + player.r)) { hurtPlayer(b.dmg, { isProj: true }); b.life = 0; }
     if (b.x < -30 || b.x > W + 30 || b.y < -30 || b.y > H + 30) b.life = 0;
   }
   ebullets = ebullets.filter(b => b.life > 0);
@@ -760,6 +969,7 @@ function update(dt){
   for (const p of pickups) {
     p.t -= dt;
     if (p.type === 'chest' && dist2(p.x, p.y, player.x, player.y) < 30 * 30) { p.done = true; openChest(p); }
+    else if (p.type === 'equip' && dist2(p.x, p.y, player.x, player.y) < 30 * 30) { p.done = true; pickUpEquip(p); }
     else if (p.type === 'heal' && dist2(p.x, p.y, player.x, player.y) < 26 * 26) {
       p.done = true;
       player.hp = Math.min(player.maxhp, player.hp + player.maxhp * 0.25);
@@ -778,9 +988,13 @@ function update(dt){
   if (game.boss && game.boss.dead && !game.boss.counted) {
     game.boss.counted = true;
     game.bossDefeated++;
+    meta.bossKills++;
+    meta.evoMat += 2;
+    game.shardsGained += 3;
     game.score += 200;
     game.msg = 'BOSS DERROTADO! +200'; game.msgT = 3;
     for (let i = 0; i < 10; i++) pickups.push({ x: game.boss.x + rand(-60, 60), y: game.boss.y + rand(-60, 60), type: 'chest', t: 60 });
+    for (let i = 0; i < 3; i++) dropEquipment(game.boss.x + rand(-40, 40), game.boss.y + rand(-40, 40), Math.min(4, 2 + irand(0, 2)));
     game.boss = null;
     game.bossSpawned = false;
     game.eventTimer = 45;
@@ -794,6 +1008,18 @@ function endRun(victory){
     best = { score: game.score, kills: game.kills, time: Math.round(game.time) };
     try { localStorage.setItem('autostrike_best', JSON.stringify(best)); } catch (e) {}
   }
+  // Progressão permanente: moedas, shards, XP de herói, drops de equipamento
+  meta.coins += game.coins;
+  meta.shards += game.shardsGained;
+  game.heroXpGain = game.kills * 2 + Math.floor(game.time / 2);
+  const h = hero();
+  h.xp += game.heroXpGain;
+  while (h.level < 20 && h.xp >= h.level * 60) { h.xp -= h.level * 60; h.level++; game.leveledUp = true; }
+  for (const it of game.runDrops) {
+    if (meta.inv.length < 30) meta.inv.push(it);
+    else meta.coins += 25;
+  }
+  saveMeta();
   vibrate(victory ? [50, 50, 50] : 200);
   sfx(victory ? 'level' : 'hurt');
 }
@@ -803,7 +1029,7 @@ function startRun(){
   if (AC && AC.state === 'suspended') AC.resume();
   resetRunState();
   game.state = 'playing';
-  game.msg = 'SOBREVIVA!'; game.msgT = 2;
+  game.msg = heroDef().name + ' — SOBREVIVA!'; game.msgT = 2;
 }
 
 // ---------------------------------------------------------------- /UI -----
@@ -876,7 +1102,10 @@ function render(){
     }
 
     ctx.fillStyle = '#ffe9b0';
-    for (const b of bullets) { ctx.beginPath(); ctx.arc(b.x, b.y, 4, 0, TAU); ctx.fill(); }
+    for (const b of bullets) {
+      ctx.fillStyle = b.boom ? '#ff9b3d' : b.gu ? '#c05bff' : (player.stats.evolved ? '#e8f6ff' : '#ffe9b0');
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r || 4, 0, TAU); ctx.fill();
+    }
     ctx.fillStyle = '#ff6b9d';
     for (const b of ebullets) { ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fill(); }
 
@@ -896,7 +1125,7 @@ function render(){
     if (game.state === 'levelup') drawLevelUp();
     if (game.state === 'gameover' || game.state === 'victory') drawResults();
   } else {
-    drawMenu();
+    drawMetaMenu();
   }
 
   ctx.restore();
@@ -1005,6 +1234,23 @@ function drawHUD(){
     ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = 'bold 11px monospace';
     ctx.fillText('BOSS — FASE ' + b.phase, W / 2, 40);
   }
+  // Calor da arma (herói Atirador)
+  if (meta.selHero === 'vetes') {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(16, 52, 140, 7);
+    ctx.fillStyle = player.lockT > 0 ? '#ff5b5b' : '#ff9b3d';
+    ctx.fillRect(16, 52, 140 * clamp(player.heat / player.heatMax, 0, 1), 7);
+  }
+  // Habilidade ativa do herói (cooldown)
+  ctx.fillStyle = player.actCd > 0 ? 'rgba(255,255,255,0.06)' : 'rgba(91,255,138,0.18)';
+  ctx.fillRect(W - 76, 70, 56, 56);
+  ctx.strokeStyle = player.actCd > 0 ? '#2a3552' : '#5bff8a'; ctx.lineWidth = 2; ctx.strokeRect(W - 76, 70, 56, 56);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = player.actCd > 0 ? '#5a6480' : '#fff';
+  ctx.font = 'bold 16px monospace';
+  ctx.fillText('E', W - 48, 94);
+  ctx.font = 'bold 10px monospace';
+  ctx.fillText(player.actCd > 0 ? Math.ceil(player.actCd) + 's' : 'PRONTO', W - 48, 112);
+  ctx.textAlign = 'left';
   if (game.msgT > 0 && game.msg) {
     ctx.textAlign = 'center';
     ctx.font = 'bold 26px monospace';
@@ -1022,7 +1268,7 @@ function drawHUD(){
 }
 
 function wrapText(txt, x, y, maxw, lh){
-  const words = txt.split(' ');
+  const words = txt.split(/\s+/);
   let line = '', yy = y;
   ctx.textAlign = 'left';
   for (const w of words) {
@@ -1078,36 +1324,226 @@ function drawResults(){
   ctx.fillText(victory ? 'BOSS DERROTADO!' : 'VOCÊ CAIU', W / 2, H / 2 - 90);
   ctx.fillStyle = '#fff'; ctx.font = 'bold 18px monospace';
   const rows = [
-    'Pontuação: ' + game.score,
-    'Abates: ' + game.kills,
-    'Tempo: ' + Math.floor(game.time) + 's',
-    'Nível da run: ' + game.level,
-    'Moedas: ' + game.coins,
-    'Maior marco de combo: x' + (game.nextMilestone > 0 ? MILESTONES[game.nextMilestone - 1] : 0),
-    'Recorde: ' + best.score,
+    'Pontuação: ' + game.score + '  ·  Recorde: ' + best.score,
+    'Abates: ' + game.kills + '  ·  Tempo: ' + Math.floor(game.time) + 's',
+    'Moedas ganhas: +' + game.coins + '  ·  Shards: +' + game.shardsGained,
+    'XP do herói: +' + game.heroXpGain + (game.leveledUp ? '  ·  LEVEL UP! Agora Nv.' + hero().level : ''),
   ];
-  let y = H / 2 - 40;
+  let y = H / 2 - 60;
   for (const r of rows) { ctx.fillText(r, W / 2, y); y += 26; }
+  if (game.runDrops.length) {
+    ctx.fillStyle = '#9fb0d0'; ctx.font = 'bold 13px monospace';
+    ctx.fillText('Equipamentos coletados:', W / 2, y + 8); y += 26;
+    for (const it of game.runDrops.slice(0, 6)) {
+      ctx.fillStyle = RARITIES[it.rar].color;
+      ctx.fillText(RARITIES[it.rar].name + ' — ' + it.name + (it.evolved ? ' ⚡' : ''), W / 2, y); y += 20;
+    }
+  } else {
+    ctx.fillStyle = '#5a6480'; ctx.font = '12px monospace';
+    ctx.fillText('Nenhum equipamento dropou nesta run.', W / 2, y + 8); y += 20;
+  }
   ctx.fillStyle = '#ffd45b'; ctx.font = 'bold 15px monospace';
-  ctx.fillText('Clique / toque / R para jogar novamente', W / 2, y + 24);
+  ctx.fillText('Clique / toque / R para voltar ao menu', W / 2, y + 20);
 }
 
-function drawMenu(){
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#4de3ff'; ctx.font = 'bold 52px monospace';
-  ctx.fillText('AUTO STRIKE', W / 2, H / 2 - 90);
-  ctx.fillStyle = '#9fb0d0'; ctx.font = '15px monospace';
-  ctx.fillText('Movimento: WASD/Setas (ou joystick touch) · Disparo: 100% automático', W / 2, H / 2 - 20);
-  ctx.fillText('Esquiva: Espaço/Shift (ou toque à direita) · Habilidades: 1/2/3', W / 2, H / 2 + 6);
-  ctx.fillStyle = '#5a6480'; ctx.font = '12px monospace';
-  ctx.fillText('Level up na run · sinergias · combo · BOSS em 90s', W / 2, H / 2 + 40);
-  if (best.score > 0) { ctx.fillStyle = '#ffd45b'; ctx.font = 'bold 14px monospace'; ctx.fillText('Recorde: ' + best.score + ' · ' + best.kills + ' abates · ' + best.time + 's', W / 2, H / 2 + 70); }
-  const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300);
-  ctx.fillStyle = 'rgba(255,212,91,' + (0.5 + pulse * 0.5) + ')';
-  ctx.font = 'bold 22px monospace';
-  ctx.fillText('CLIQUE OU TOQUE PARA COMEÇAR', W / 2, H / 2 + 130);
+// Menu de meta-progressão: abas JOGAR / HERÓIS / EQUIPAMENTOS
+let uiRects = [];
+function clickMenu(x, y){
+  for (const r of uiRects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { r.fn(); sfx('pick', 0.9); return; }
+}
+function uiBtn(x, y, w, h, label, fn, color, disabled){
+  ctx.fillStyle = disabled ? 'rgba(255,255,255,0.04)' : (color || 'rgba(255,255,255,0.10)');
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = disabled ? '#2a3552' : '#4de3ff'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(x, y, w, h);
+  ctx.fillStyle = disabled ? '#5a6480' : '#fff';
+  ctx.font = 'bold 13px monospace'; ctx.textAlign = 'center';
+  wrapText(label, x + 8, y + h / 2 - 4, w - 16, 15);
+  if (!disabled) uiRects.push({ x, y, w, h, fn });
+}
+function isEquipped(it){ return meta.eq.weapon && meta.eq.weapon.id === it.id || meta.eq.armor && meta.eq.armor.id === it.id || meta.eq.acc && meta.eq.acc.id === it.id; }
+
+function drawMetaMenu(){
+  uiRects = [];
+  ctx.fillStyle = '#0b0e1a'; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#4de3ff'; ctx.font = 'bold 30px monospace';
+  ctx.fillText('AUTO STRIKE', 20, 40);
+  ctx.font = 'bold 13px monospace'; ctx.fillStyle = '#ffd45b'; ctx.textAlign = 'right';
+  ctx.fillText('Moedas: ' + meta.coins + '   Shards: ' + meta.shards + '   Mat.Evo: ' + meta.evoMat + '   Bosses: ' + meta.bossKills, W - 20, 32);
+  ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace';
+  ctx.fillText('Recorde: ' + best.score, W - 20, 48);
+  ctx.textAlign = 'left';
+
+  // Abas
+  const tabs = [['play', 'JOGAR'], ['heroes', 'HERÓIS'], ['gear', 'EQUIPAMENTOS']];
+  let tx = 20;
+  for (const [id, label] of tabs) {
+    const active = meta.tab === id;
+    ctx.fillStyle = active ? '#4de3ff' : 'rgba(255,255,255,0.08)';
+    ctx.fillRect(tx, 64, 150, 34);
+    ctx.fillStyle = active ? '#0b0e1a' : '#9fb0d0';
+    ctx.font = 'bold 13px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(label, tx + 75, 86);
+    uiRects.push({ x: tx, y: 64, w: 150, h: 34, fn: () => { meta.tab = id; saveMeta(); } });
+    tx += 160;
+  }
+  ctx.textAlign = 'left';
+
+  if (meta.tab === 'play') drawTabPlay();
+  else if (meta.tab === 'heroes') drawTabHeroes();
+  else drawTabGear();
 }
 
+function drawHeroCard(x, y, w, h, hid, selected){
+  const d = HEROES[hid], h0 = meta.heroes[hid];
+  ctx.fillStyle = selected ? 'rgba(77,227,255,0.10)' : 'rgba(255,255,255,0.05)';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = selected ? '#4de3ff' : '#2a3552'; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
+  ctx.fillStyle = d.role === 'Tanque' ? '#ff6b57' : d.role === 'Assassino' ? '#c05bff' : '#ffd45b';
+  ctx.font = 'bold 18px monospace'; ctx.textAlign = 'left';
+  ctx.fillText(d.name + ' — ' + d.role, x + 14, y + 26);
+  ctx.fillStyle = '#ffd45b'; ctx.font = 'bold 13px monospace';
+  ctx.fillText('★'.repeat(h0.stars) + '☆'.repeat(5 - h0.stars), x + 14, y + 48);
+  ctx.fillStyle = '#fff'; ctx.font = '12px monospace';
+  ctx.fillText('Nível ' + h0.level + '/20 · HP ' + Math.round(d.hp * (1 + 0.04 * (h0.level - 1)) * (1 + 0.08 * h0.stars)), x + 110, y + 48);
+  ctx.fillStyle = '#9fb0d0';
+  wrapText(d.mech, x + 14, y + 72, w - 28, 15);
+  ctx.fillStyle = '#5bc8ff';
+  ctx.fillText('Habilidade [E]: ' + d.act + ' (' + d.actCd + 's)', x + 14, y + h - 40);
+  ctx.fillStyle = '#5a6480'; ctx.font = '11px monospace';
+  ctx.fillText(d.trait3 + '  ·  ' + d.trait5, x + 14, y + h - 20);
+  // barra de XP
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(x + 14, y + h - 52, w - 28, 6);
+  ctx.fillStyle = '#5bff8a'; ctx.fillRect(x + 14, y + h - 52, (w - 28) * clamp(h0.xp / (h0.level * 60), 0, 1), 6);
+}
+
+function drawTabPlay(){
+  const hid = meta.selHero;
+  drawHeroCard(20, 116, Math.min(400, W * 0.4), 230, hid, true);
+  const ex = 20 + Math.min(400, W * 0.4) + 20, ew = Math.min(440, W - ex - 20);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px monospace';
+  ctx.fillText('EQUIPADO', ex, 138);
+  const slots = [['weapon', 'ARMA'], ['armor', 'ARMADURA'], ['acc', 'ACESSÓRIO']];
+  let sy = 150;
+  for (const [slot, label] of slots) {
+    const it = meta.eq[slot];
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(ex, sy, ew, 52);
+    ctx.fillStyle = it ? RARITIES[it.rar].color : '#5a6480';
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText(label + ': ' + (it ? it.name + (it.evolved ? ' ⚡' : '') + ' (Nv.' + it.lvl + ')' : '—'), ex + 12, sy + 20);
+    ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace';
+    if (it) ctx.fillText(itemDesc(it), ex + 12, sy + 40);
+    sy += 60;
+  }
+  const bw = 300;
+  uiBtn((W - bw) / 2, H - 110, bw, 56, '▶  JOGAR COM ' + HEROES[hid].name, startRun, 'rgba(91,255,138,0.15)');
+  ctx.fillStyle = '#5a6480'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
+  ctx.fillText('Moedas, shards, XP e equipamentos dropados na run são salvos ao terminar.', W / 2, H - 30);
+  ctx.textAlign = 'left';
+}
+
+function drawTabHeroes(){
+  const cw = Math.min(330, (W - 60) / 3 - 10), ch = 260;
+  let x = 20;
+  for (const hid of ['brutus', 'sombra', 'vetes']) {
+    const h0 = meta.heroes[hid], d = HEROES[hid];
+    drawHeroCard(x, 116, cw, ch, hid, meta.selHero === hid);
+    if (!h0.unlocked) {
+      ctx.fillStyle = 'rgba(5,8,18,0.72)'; ctx.fillRect(x, 116, cw, ch);
+      uiBtn(x + 30, 116 + ch / 2 - 20, cw - 60, 40, 'DESBLOQUEAR\n' + d.cost + ' moedas', () => {
+        if (meta.coins >= d.cost) { meta.coins -= d.cost; h0.unlocked = true; meta.selHero = hid; saveMeta(); }
+      }, 'rgba(255,212,91,0.15)', meta.coins < d.cost);
+    } else {
+      if (meta.selHero !== hid) uiBtn(x + 30, 116 + ch + 10, cw - 60, 34, 'SELECIONAR', () => { meta.selHero = hid; saveMeta(); });
+      else if (h0.stars < 5) uiBtn(x + 30, 116 + ch + 10, cw - 60, 34, 'SUBIR ESTRELA (' + starCost(h0.stars) + ' shards)', () => {
+        if (meta.shards >= starCost(h0.stars)) { meta.shards -= starCost(h0.stars); h0.stars++; saveMeta(); }
+      }, 'rgba(192,91,255,0.15)', meta.shards < starCost(h0.stars));
+      else { ctx.fillStyle = '#ffd45b'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center'; ctx.fillText('★ MÁXIMO ★', x + cw / 2, 116 + ch + 32); ctx.textAlign = 'left'; }
+    }
+    x += cw + 15;
+  }
+}
+
+function drawTabGear(){
+  const slots = [['weapon', 'ARMA'], ['armor', 'ARMADURA'], ['acc', 'ACESSÓRIO']];
+  let sx = 20;
+  for (const [slot, label] of slots) {
+    const it = meta.eq[slot];
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(sx, 116, 170, 76);
+    ctx.strokeStyle = it && meta.selItem === it.id ? '#4de3ff' : '#2a3552'; ctx.lineWidth = 2; ctx.strokeRect(sx, 116, 170, 76);
+    ctx.fillStyle = '#5a6480'; ctx.font = 'bold 10px monospace';
+    ctx.fillText(label, sx + 10, 132);
+    ctx.fillStyle = it ? RARITIES[it.rar].color : '#5a6480'; ctx.font = 'bold 12px monospace';
+    ctx.fillText(it ? it.name + (it.evolved ? ' ⚡' : '') : '—', sx + 10, 152);
+    if (it) { ctx.fillStyle = '#9fb0d0'; ctx.font = '10px monospace'; ctx.fillText('Nv.' + it.lvl + '/' + itemMaxLvl(it) + ' · ' + RARITIES[it.rar].name, sx + 10, 172); uiRects.push({ x: sx, y: 116, w: 170, h: 76, fn: () => { meta.selItem = it.id; } }); }
+    sx += 180;
+  }
+  // Inventário
+  const gx = 20, gy = 210, tile = 84, perRow = Math.max(3, Math.floor((W - 40) / (tile + 8)));
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 13px monospace';
+  ctx.fillText('INVENTÁRIO (' + meta.inv.length + '/30)', gx, gy - 8);
+  const maxRows = Math.max(1, Math.floor((H - gy - 170) / (tile + 8)));
+  meta.inv.slice(0, perRow * maxRows).forEach((it, i) => {
+    const ix = gx + (i % perRow) * (tile + 8), iy = gy + Math.floor(i / perRow) * (tile + 8);
+    ctx.fillStyle = meta.selItem === it.id ? 'rgba(77,227,255,0.15)' : 'rgba(255,255,255,0.05)';
+    ctx.fillRect(ix, iy, tile, tile);
+    ctx.strokeStyle = RARITIES[it.rar].color; ctx.lineWidth = 2; ctx.strokeRect(ix, iy, tile, tile);
+    ctx.fillStyle = RARITIES[it.rar].color; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(it.name.slice(0, 12), ix + tile / 2, iy + 20);
+    ctx.fillStyle = '#9fb0d0';
+    ctx.fillText({ weapon: 'ARMA', armor: 'ARMAD.', acc: 'ACESS.' }[it.type] + ' Nv.' + it.lvl, ix + tile / 2, iy + 40);
+    ctx.fillStyle = '#5a6480'; ctx.font = '9px monospace';
+    ctx.fillText(RARITIES[it.rar].name, ix + tile / 2, iy + 58);
+    ctx.textAlign = 'left';
+    uiRects.push({ x: ix, y: iy, w: tile, h: tile, fn: () => { meta.selItem = it.id; } });
+  });
+  // Painel de detalhes/ações
+  const sel = meta.inv.find(i => i.id === meta.selItem) || meta.eq.weapon && meta.eq.weapon.id === meta.selItem && meta.eq.weapon || meta.eq.armor && meta.eq.armor.id === meta.selItem && meta.eq.armor || meta.eq.acc && meta.eq.acc.id === meta.selItem && meta.eq.acc;
+  const py = H - 150;
+  ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(20, py, W - 40, 134);
+  ctx.strokeStyle = '#2a3552'; ctx.strokeRect(20, py, W - 40, 134);
+  if (!sel) {
+    ctx.fillStyle = '#5a6480'; ctx.font = '12px monospace';
+    ctx.fillText('Selecione um item para equipar, melhorar, fundir (3 do mesmo tipo/raridade) ou evoluir.', 34, py + 30);
+    ctx.fillText('Fusão: 3 itens iguais → 1 item de raridade superior. Evolução: arma Raro+ no nível máx. + 2 Mat.Evo (drop do BOSS).', 34, py + 52);
+  } else {
+    ctx.fillStyle = RARITIES[sel.rar].color; ctx.font = 'bold 15px monospace';
+    ctx.fillText(sel.name + (sel.evolved ? ' ⚡ RAILGUN' : '') + ' — ' + RARITIES[sel.rar].name + ' · Nv. ' + sel.lvl + '/' + itemMaxLvl(sel), 34, py + 26);
+    ctx.fillStyle = '#9fb0d0'; ctx.font = '12px monospace';
+    ctx.fillText(itemDesc(sel), 34, py + 48);
+    const by = py + 68, bw2 = Math.min(190, (W - 80) / 4 - 10);
+    uiBtn(34, by, bw2, 40, isEquipped(sel) ? 'EQUIPADO' : 'EQUIPAR', () => {
+      const slot = sel.type;
+      if (isEquipped(sel)) return;
+      const old = meta.eq[slot];
+      meta.inv = meta.inv.filter(i => i.id !== sel.id);
+      if (old) meta.inv.push(old);
+      meta.eq[slot] = sel;
+      saveMeta();
+    }, 'rgba(91,255,138,0.15)', isEquipped(sel));
+    const uc = upgradeCost(sel);
+    uiBtn(34 + bw2 + 10, by, bw2, 40, 'MELHORAR\n' + uc + ' moedas', () => {
+      if (meta.coins >= uc && sel.lvl < itemMaxLvl(sel)) { meta.coins -= uc; sel.lvl++; saveMeta(); }
+    }, 'rgba(255,212,91,0.15)', meta.coins < uc || sel.lvl >= itemMaxLvl(sel));
+    const fuseN = meta.inv.filter(i => i.type === sel.type && i.rar === sel.rar && !isEquipped(i)).length;
+    uiBtn(34 + (bw2 + 10) * 2, by, bw2, 40, 'FUNDIR (' + Math.min(3, fuseN) + '/3)', () => {
+      if (fuseN >= 3 && sel.rar < 4) {
+        const consumed = meta.inv.filter(i => i.type === sel.type && i.rar === sel.rar && !isEquipped(i)).slice(0, 3).map(i => i.id);
+        meta.inv = meta.inv.filter(i => !consumed.includes(i.id));
+        meta.inv.push(makeItem(sel.type, sel.rar + 1));
+        meta.selItem = null;
+        saveMeta();
+      }
+    }, 'rgba(192,91,255,0.15)', fuseN < 3 || sel.rar >= 4);
+    const canEvo = sel.type === 'weapon' && sel.rar >= 2 && sel.lvl >= itemMaxLvl(sel) && !sel.evolved && meta.evoMat >= 2;
+    uiBtn(34 + (bw2 + 10) * 3, by, bw2, 40, 'EVOLUIR ⚡\n2 Mat.Evo', () => {
+      if (canEvo) { sel.evolved = true; meta.evoMat -= 2; if (meta.eq.weapon && meta.eq.weapon.id === sel.id) recalcStats(); saveMeta(); }
+    }, 'rgba(91,200,255,0.15)', !canEvo);
+  }
+}
+
+loadMeta();
 resetRunState();
 requestAnimationFrame(loop);
 </script>
