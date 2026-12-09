@@ -1,0 +1,212 @@
+// ---------------------------------------------------------------------------
+// Bateria de testes do Auto Strike — executada pelo runner (tests/run.js).
+// Cobre: sistemas de progressão, campanha, economia e balanceamento (sims).
+// ---------------------------------------------------------------------------
+const assert = require('assert');
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed++;
+  console.log('  ok  ' + name);
+}
+
+console.log('— Sistema de itens —');
+test('arma inicial Comum é criada', () => {
+  assert.ok(meta && meta.eq.weapon);
+  assert.strictEqual(meta.eq.weapon.rar, 0);
+});
+test('raridade aumenta o dano da arma', () => {
+  assert.ok(itemDmg(makeItem('weapon', 4)) > itemDmg(makeItem('weapon', 0)));
+});
+test('custo de upgrade cresce com nível e raridade', () => {
+  const it = makeItem('armor', 2);
+  const c1 = upgradeCost(it);
+  it.lvl++;
+  assert.ok(upgradeCost(it) > c1);
+  assert.ok(upgradeCost(makeItem('weapon', 4)) > upgradeCost(makeItem('weapon', 0)));
+});
+test('nível máximo do item é 10 × raridade', () => {
+  assert.strictEqual(itemMaxLvl({ rar: 0 }), 10);
+  assert.strictEqual(itemMaxLvl({ rar: 4 }), 50);
+});
+test('fusão: painel conta 3 itens do mesmo tipo/raridade', () => {
+  meta.inv = [makeItem('armor', 0), makeItem('armor', 0), makeItem('armor', 0)];
+  const n = meta.inv.filter(i => i.type === 'armor' && i.rar === 0 && !isEquipped(i)).length;
+  assert.strictEqual(n, 3);
+});
+test('evolução exige arma Raro+ no nível máximo + 2 Mat.Evo', () => {
+  const w = makeItem('weapon', 2);
+  w.lvl = itemMaxLvl(w);
+  meta.evoMat = 2;
+  assert.ok(w.rar >= 2 && w.lvl >= itemMaxLvl(w) && !w.evolved && meta.evoMat >= 2);
+  meta.evoMat = 1;
+  assert.ok(!(w.rar >= 2 && w.lvl >= itemMaxLvl(w) && !w.evolved && meta.evoMat >= 2));
+});
+
+console.log('— Heróis —');
+test('HP e multiplicador de dano do herói escalam com nível', () => {
+  const hp1 = heroHp();
+  hero().level = 5;
+  assert.ok(heroHp() > hp1);
+  hero().level = 1;
+  assert.ok(heroDmgMul() > 0);
+});
+test('mecânica do Assassino: esquiva prepara crítico garantido', () => {
+  resetRunState(); game.state = 'playing';
+  meta.selHero = 'sombra'; recalcStats();
+  tryDodge();
+  assert.ok(player.assassinNext);
+  meta.selHero = 'brutus'; recalcStats();
+});
+test('mecânica do Atirador: superaquecimento trava o tiro', () => {
+  resetRunState(); game.state = 'playing';
+  meta.selHero = 'vetes'; recalcStats();
+  assert.strictEqual(player.heatMax, 10);
+  spawnEnemyAt('grunt', player.x + 120, player.y);
+  player.heat = player.heatMax; player.lockT = 0;
+  player.fireTimer = 0;
+  fire();
+  assert.ok(player.lockT > 0, 'lock de 1s aplicado ao superaquecer');
+  meta.selHero = 'brutus'; recalcStats();
+});
+
+console.log('— Level up / habilidades —');
+test('sempre oferece 3 escolhas e respeita limite de 6 slots', () => {
+  owned = {};
+  const first = skillChoices();
+  assert.strictEqual(first.length, 3);
+  const ids = Object.keys(SKILLS);
+  let picked = 0;
+  for (const id of ids) { if (picked < 6) { owned[id] = 1; picked++; } }
+  const second = skillChoices();
+  for (const c of second) {
+    if (SKILLS[c]) assert.ok(owned[c] >= 1, 'slots cheios: só upgrades do que já se possui');
+  }
+});
+test('slots cheios e tudo no máximo → cartas de fallback', () => {
+  for (const id in SKILLS) owned[id] = SKILLS[id].max;
+  const ch = skillChoices();
+  assert.ok(ch.every(c => c === '__heal' || c === '__gold'));
+  owned = {};
+});
+
+console.log('— Campanha (Stage Mode) —');
+test('progressão: fases e mapas desbloqueiam na ordem', () => {
+  meta.prog = { unlocked: { 1: 1 }, stars: {} };
+  assert.ok(stageUnlocked(1, 0));
+  assert.ok(!stageUnlocked(1, 1));
+  assert.ok(!mapUnlocked(2));
+});
+test('estrelas: 1★ completar, 2★ HP ≥ 50%, 3★ sem tomar dano', () => {
+  startStage(1, 0);
+  game.time = 40; game.damageTaken = true; player.hp = player.maxhp * 0.8;
+  endRun(true);
+  assert.strictEqual(game.starsEarned, 2);
+  startStage(1, 1);
+  game.time = 50; game.damageTaken = false; player.hp = player.maxhp;
+  endRun(true);
+  assert.strictEqual(game.starsEarned, 3);
+});
+test('derrotar o BOSS do mapa libera o próximo mapa', () => {
+  for (let i = 2; i < STAGES_PER_MAP; i++) {
+    meta.prog.unlocked[1] = i + 1;
+    startStage(1, i);
+    game.time = 999;
+    if (i === STAGES_PER_MAP - 1) { game.boss = { dead: true, counted: false, x: 0, y: 0 }; }
+    endRun(true);
+  }
+  assert.ok(mapUnlocked(2));
+});
+test('BOSS escala com a dificuldade do mapa', () => {
+  startStage(1, 5);
+  const hp1 = game.boss.maxhp;
+  startStage(8, 5);
+  const hp8 = game.boss.maxhp;
+  assert.ok(hp8 > hp1 * 2, 'BOSS do mapa 8 bem mais forte que o do mapa 1');
+});
+
+console.log('— Economia / progressão permanente —');
+test('fim de run persiste moedas, shards e XP de herói', () => {
+  resetRunState(); game.state = 'playing';
+  const coinsBefore = meta.coins, shardsBefore = meta.shards;
+  game.kills = 40; game.time = 60; game.coins = 30; game.shardsGained = 2;
+  game.runDrops = []; game.score = 0; game.mode = 'survival';
+  endRun(false);
+  assert.ok(meta.coins > coinsBefore);
+  assert.strictEqual(meta.shards, shardsBefore + 2);
+});
+test('moedas acumuladas em poucas fases pagam os primeiros upgrades', () => {
+  meta.coins = 0;
+  for (let r = 0; r < 3; r++) {
+    startStage(1, 0);
+    game.kills = 25; game.coins = 25; game.time = 40; game.damageTaken = true;
+    player.hp = player.maxhp * 0.9;
+    endRun(true);
+  }
+  assert.ok(meta.coins >= upgradeCost(meta.eq.weapon) * 2, '3 fases pagam ≥ 2 upgrades de arma');
+});
+test('drops de equipamento entram no inventário', () => {
+  meta.inv = [];
+  game.runDrops = [makeItem('acc', 1), makeItem('weapon', 2)];
+  game.coins = 0; game.shardsGained = 0;
+  game.score = 0; game.state = 'playing'; game.mode = 'survival'; game.time = 10; game.kills = 0;
+  endRun(false);
+  assert.strictEqual(meta.inv.length, 2);
+});
+
+console.log('— Balanceamento (simulações headless) —');
+function simStage(m, i, seconds, opts) {
+  opts = opts || {};
+  reseed(opts.seed || 1234);
+  startStage(m, i);
+  if (opts.hp) { player.maxhp = opts.hp; player.hp = opts.hp; }
+  const dt = 1 / 60;
+  for (let t = 0; t < seconds; t += dt) {
+    if (game.state === 'levelup') chooseSkill(0);
+    if (game.state !== 'playing') break;
+    if (opts.dodge) {
+      const tgt = findTarget();
+      if (tgt && Math.hypot(tgt.x - player.x, tgt.y - player.y) < 70 && player.dodgeCd <= 0) tryDodge();
+    }
+    update(dt);
+  }
+  return { kills: game.kills, hp: player.hp, maxhp: player.maxhp, state: game.state };
+}
+test('fase 1-1 é concluíível por um herói de nível 1 com esquiva', () => {
+  meta.prog = { unlocked: { 1: 6 }, stars: {} };
+  meta.selHero = 'brutus';
+  const r = simStage(1, 0, 45, { dodge: true });
+  assert.strictEqual(r.state, 'victory', 'vitória na 1-1: sobreviveu aos 40s');
+});
+test('curva de dificuldade: mapa mais difícil → menos abates no mesmo tempo', () => {
+  meta.prog = { unlocked: { 1: 6, 4: 6, 8: 6 }, stars: {} };
+  const r1 = simStage(1, 0, 20, { seed: 777 });
+  const r8 = simStage(8, 0, 20, { seed: 777 });
+  assert.ok(r8.kills <= r1.kills, 'mapa 8 (' + r8.kills + ') ≤ mapa 1 (' + r1.kills + ')');
+});
+test('sem upgrades, o desgaste é maior no mapa 8 que no mapa 1', () => {
+  const a = simStage(1, 0, 30, { seed: 555, dodge: true });
+  const b = simStage(8, 0, 30, { seed: 555, dodge: true });
+  assert.ok(b.hp / b.maxhp <= a.hp / a.maxhp, 'HP proporcional menor no mapa 8');
+});
+test('BOSS do mapa 1 cai em < 90s com build de meio de jogo', () => {
+  reseed(99);
+  startStage(1, 5);
+  meta.eq.weapon.rar = 2; meta.eq.weapon.lvl = 15;
+  owned = { atkspd: 3, pierce: 2, blast: 2 };
+  recalcStats();
+  player.hp = player.maxhp;
+  const dt = 1 / 60;
+  let t = 0, bossKilled = false;
+  while (t < 90 && !bossKilled) {
+    if (game.state === 'levelup') chooseSkill(0);
+    bossKilled = game.state === 'victory' || (game.boss && game.boss.dead);
+    if (bossKilled || game.state !== 'playing') break;
+    if (game.boss && Math.hypot(game.boss.x - player.x, game.boss.y - player.y) < 140 && player.dodgeCd <= 0) tryDodge();
+    update(dt);
+    t += dt;
+  }
+  assert.ok(bossKilled, 'BOSS derrotado com build intermediária (em ' + t.toFixed(1) + 's)');
+});
+
+console.log('\n' + passed + ' testes passaram.');

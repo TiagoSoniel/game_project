@@ -519,10 +519,11 @@ function killEnemy(e){
   hitstop(e.elite ? 0.08 : 0.02);
   const dropLuck = 1 + s.luck;
   gems.push({ x: e.x + rand(-6, 6), y: e.y + rand(-6, 6), vx: rand(-40, 40), vy: rand(-40, 40), t: 0, val: e.xp });
-  if (Math.random() < 0.35 * dropLuck) coins.push({ x: e.x + rand(-8, 8), y: e.y + rand(-8, 8), vx: rand(-60, 60), vy: rand(-60, 60), t: 0, val: irand(1, 3) });
+  const coinMul = game.mode === 'stage' ? 1 + (game.stageMap - 1) * 0.3 : 1;
+  if (Math.random() < 0.35 * dropLuck) coins.push({ x: e.x + rand(-8, 8), y: e.y + rand(-8, 8), vx: rand(-60, 60), vy: rand(-60, 60), t: 0, val: Math.round(irand(1, 3) * coinMul) });
   if (Math.random() < 0.04 * dropLuck) pickups.push({ x: e.x, y: e.y, type: 'heal', t: 0 });
   if (e.elite) {
-    for (let i = 0; i < 5; i++) coins.push({ x: e.x + rand(-20, 20), y: e.y + rand(-20, 20), vx: rand(-100, 100), vy: rand(-100, 100), t: 0, val: irand(3, 6) });
+    for (let i = 0; i < 5; i++) coins.push({ x: e.x + rand(-20, 20), y: e.y + rand(-20, 20), vx: rand(-100, 100), vy: rand(-100, 100), t: 0, val: Math.round(irand(3, 6) * coinMul) });
     pickups.push({ x: e.x, y: e.y, type: 'chest', t: 0 });
     if (Math.random() < 0.4) { game.shardsGained++; addText(e.x, e.y - 20, '+1 SHARD', '#c05bff', 14); }
     if (Math.random() < 0.15) dropEquipment(e.x, e.y, 3);
@@ -742,7 +743,9 @@ function openChest(p){
 // BossSystem: 3 fases, ataques telegrafados (rajada, investida, impacto em área)
 function spawnBoss(){
   game.boss = {
-    isBoss: true, x: W / 2, y: -60, r: 46, hp: 900 * (1 + game.bossDefeated * 0.6), maxhp: 900 * (1 + game.bossDefeated * 0.6),
+    isBoss: true, x: W / 2, y: -60, r: 46,
+    hp: 650 * (game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : 1) * (1 + game.bossDefeated * 0.6),
+    maxhp: 650 * (game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : 1) * (1 + game.bossDefeated * 0.6),
     color: '#ff3fa4', phase: 1, atkT: 2, atk: null, tele: 0, teleX: 0, teleY: 0, vx: 0, vy: 0,
     frozen: 0, poison: null, flash: 0, dead: false, entry: 1.5, charging: false,
   };
@@ -757,7 +760,7 @@ function bossAI(b, dt){
     b.atkT -= dt;
     if (b.atkT <= 0) {
       b.atk = pick(['burst', 'charge', 'slam']);
-      b.tele = b.atk === 'slam' ? 1.0 : 0.8;
+      b.tele = b.atk === 'slam' ? 1.1 : b.atk === 'burst' ? 1.0 : 0.8;
       b.teleX = b.atk === 'slam' ? player.x : b.x;
       b.teleY = b.atk === 'slam' ? player.y : b.y;
       sfx('pick', 0.5);
@@ -771,7 +774,7 @@ function bossAI(b, dt){
         const n = 10 + b.phase * 4, off = rand(0, TAU);
         for (let i = 0; i < n; i++) {
           const a = off + i / n * TAU;
-          ebullets.push({ x: b.x, y: b.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, r: 6, dmg: 10, life: 4 });
+          ebullets.push({ x: b.x, y: b.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, r: 6, dmg: 8, life: 4 });
         }
         sfx('boom'); shake(6);
         b.atk = null; b.atkT = rand(1.2, 1.8) - b.phase * 0.2;
@@ -785,7 +788,7 @@ function bossAI(b, dt){
         b.x += b.vx * dt; b.y += b.vy * dt;
         b.chargeT -= dt;
         burst(b.x, b.y, '#ff3fa4', 3, 100);
-        if (dist2(b.x, b.y, player.x, player.y) < (b.r + player.r) * (b.r + player.r)) hurtPlayer(18);
+        if (dist2(b.x, b.y, player.x, player.y) < (b.r + player.r) * (b.r + player.r)) hurtPlayer(15);
         if (b.chargeT <= 0 || b.x < 30 || b.x > W - 30 || b.y < 30 || b.y > H - 30) {
           b.charging = false; b.atk = null; b.atkT = rand(1.0, 1.6);
           shake(8); sfx('boom');
@@ -794,7 +797,7 @@ function bossAI(b, dt){
     } else if (b.atk === 'slam') {
       if (b.tele <= 0) {
         burst(b.teleX, b.teleY, '#ff9b3d', 30, 340); shake(10); sfx('boom');
-        if (dist2(b.teleX, b.teleY, player.x, player.y) < 130 * 130) hurtPlayer(22);
+        if (dist2(b.teleX, b.teleY, player.x, player.y) < 130 * 130) hurtPlayer(18);
         for (let i = 0; i < 8; i++) {
           const a = i / 8 * TAU;
           ebullets.push({ x: b.teleX, y: b.teleY, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, r: 5, dmg: 8, life: 2.5 });
@@ -810,7 +813,7 @@ function bossAI(b, dt){
     game.msg = 'BOSS — FASE ' + b.phase; game.msgT = 2.5;
     shake(14); sfx('boss'); vibrate([60, 40, 60]);
     burst(b.x, b.y, '#ffffff', 40, 400);
-    for (let i = 0; i < 4; i++) spawnEnemyAt('grunt', b.x + rand(-80, 80), b.y + rand(-80, 80));
+    for (let i = 0; i < 2; i++) spawnEnemyAt('grunt', b.x + rand(-80, 80), b.y + rand(-80, 80));
   }
 }
 
@@ -1054,7 +1057,7 @@ function endRun(victory){
     if (game.stageIdx + 2 > unlocked && game.stageIdx + 1 <= STAGES_PER_MAP - 1)
       meta.prog.unlocked[game.stageMap] = Math.min(game.stageIdx + 2, STAGES_PER_MAP);
     else if (game.stageIdx + 1 >= unlocked) meta.prog.unlocked[game.stageMap] = Math.min(unlocked, STAGES_PER_MAP);
-    meta.coins += 30 * game.stageMap + 15 * game.stageIdx;
+    game.coins += 30 * game.stageMap + 15 * game.stageIdx;
     game.score += 50 * game.stageMap + 25 * game.stageIdx;
   }
   if (game.score > best.score) {

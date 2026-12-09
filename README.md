@@ -53,6 +53,29 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 5.2 Endless | ⏳ Parcial: modo SOBREVIVÊNCIA disponível (BOSS aos 90s); rankings assíncronos ficam para a Fase 4 |
 | 7.6 Curva de dificuldade | ✅ Primeiro mapa = tutorial estendido; inimigos novos aparecem conforme tempo×dificuldade |
 
+## Balanceamento (GDD §7.6)
+- BOSS escala com o mapa/fase (HP × `stageDiff`) e com BOSSes derrotados no modo Sobrevivência (+60% por abate)
+- Ataques do BOSS telegrafados e justos: rajada radial (dano 8, projéteis 200 px/s), investida (15), impacto em área (18)
+- Economia escala com o mapa: moedas ×(1 + 0,3·(mapa−1)); bônus de fase vai para as moedas da run (30·mapa + 15·fase)
+- Curva validada por simulação headless: fase 1-1 é vencível sem upgrades, e o desgaste/desafio cresce até o mapa 8
+
+## Testes / Verificação
+
+```bash
+node tests/run.js
+```
+
+Bateria headless (sem dependências): monta um bundle temporário com stubs de DOM + RNG determinístico
+(LCG, seed fixa) + código do jogo + asserções, e roda tudo com `node`.
+
+22 testes em 5 grupos:
+- **Itens**: arma inicial, raridade→dano, custo de upgrade, nível máx 10×raridade, fusão, evolução
+- **Heróis**: escala de HP/dano, mecânica do Assassino (pós-esquiva), superaquecimento do Atirador
+- **Level up**: 3 escolhas, limite de 6 slots, cartas de fallback quando tudo está no máximo
+- **Campanha**: desbloqueio de fases/mapas, estrelas, BOSS libera mapa, BOSS escala com dificuldade
+- **Economia + balanceamento**: persistência fim de run, upgrades KPI, inventário, e simulações
+  `simStage()` (dt = 1/60) que validam a curva de dificuldade e o TTK do BOSS com build de meio de jogo
+
 ## Fora do escopo desta fase
 Eventos semanais, loja, refino de atributos, conjuntos (sets), tutorial, rankings online —
 planejados para as próximas fases conforme roadmap do GDD.
