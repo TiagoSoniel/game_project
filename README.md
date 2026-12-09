@@ -70,6 +70,7 @@ O jogo foi convertido de arena vertical para **platformer lateral** (referência
 - **3 monstros comuns por fase** com nomes e cores temáticos (ex.: Slime Verde/Morcego Roxo/Esporo Saltante na Cidade; Escorpião/Cacto Atirador/Abutre nas Dunas), distribuídos entre os estágios; tipos terrestres, atiradores e voadores com IA lateral
 - **Mini-BOSS no estágio 3** de cada fase (elite reforçado com drop garantido ≥ Incomum) e **BOSS no estágio final**; o BOSS luta no chão com slam telegrafado (pule para esquivar) e investida horizontal
 - **2 personagens iniciais grátis**: BRUTUS (masculino, Tanque) e SOMBRA (feminina, Assassina), desenhados com figuras animadas (pernas, cabelo, headband) e paletas próprias
+- **Estilo chibi (referência Gunfire Hero)**: heróis com cabeça grande, dois olhos enormes com brilho, corpinho arredondado e arma na mão; monstros fofos e redondos com olhos grandes, pezinhos, barriga clara e sombra suave abaixo; elites com chifres e sobrancelhas bravas; BOSS demônio chibi com chifres curvos, presas e respiração animada
 - **Design desenhado para armas e equipamentos**: ícones próprios por tipo de arma (pistola, arco, rifle, besta, plasma + RAILGUN evoluída), peitoral de armadura e anéis de acessório, exibidos nos slots, inventário e cartas
 - Drops (moedas/gemas) caem com gravidade e quicam no chão; esquiva mantém janela de invencibilidade sem mover o herói sozinha
 
