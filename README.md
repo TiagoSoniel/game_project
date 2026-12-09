@@ -55,6 +55,8 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 5.3 Eventos semanais (7 tipos) | ✅ Aba EVENTO: Horda Infinita (seg), Caça ao BOSS (ter, rush de 3 BOSSes), Corrida contra o Tempo (qua), Sem Dano (qui), Sniper (sex, alcance +80%), Caos (sáb, inimigos aleatórios), Recompensa Dupla (dom) — 4 dificuldades (Fácil a Nightmare, recompensa ×1,0 a ×3,5), marcos com bônus de moedas e recorde local por evento/dificuldade |
 | 6.3 Loja in-game | ✅ Aba LOJA: rotação diária determinística de 3 ofertas com desconto (materiais, shards, equipamentos garantidos), compra única por dia, renovada automaticamente |
 | 7.3 Tutorial interativo | ✅ 6 passos guiados (movimento, tiro automático, esquiva, coleta, level up, habilidade [E]) com banner no HUD, ~2 min; recompensa: 1 arma Uncommon + 100 moedas; botão no menu até concluir (uma vez só) |
+| 7.2 Livro de inimigos | ✅ Aba BESTIÁRIO: abates por tipo registrados automaticamente (6 entradas, incluindo BOSS); entradas bloqueadas (\"???\") até o primeiro abate, com fraqueza e recompensas |
+| 7.2 Conquistas | ✅ Aba CONQUISTAS: 10 metas de longo prazo (abates, BOSSes, combo x50, estrelas, moedas, arsenal) com recompensas (moedas, shards, Mat.Evo); desbloqueio automático no fim da run e no boot; destaque na tela de resultados |
 | 7.6 Curva de dificuldade | ✅ Primeiro mapa = tutorial estendido; inimigos novos aparecem conforme tempo×dificuldade |
 
 ## Balanceamento (GDD §7.6)
@@ -72,7 +74,7 @@ node tests/run.js
 Bateria headless (sem dependências): monta um bundle temporário com stubs de DOM + RNG determinístico
 (LCG, seed fixa) + código do jogo + asserções, e roda tudo com `node`.
 
-36 testes em 8 grupos:
+40 testes em 9 grupos:
 - **Itens**: arma inicial, raridade→dano, custo de upgrade, nível máx 10×raridade, fusão, evolução
 - **Heróis**: escala de HP/dano, mecânica do Assassino (pós-esquiva), superaquecimento do Atirador
 - **Level up**: 3 escolhas, limite de 6 slots, cartas de fallback quando tudo está no máximo
@@ -86,6 +88,8 @@ Bateria headless (sem dependências): monta um bundle temporário com stubs de D
   (arma Uncommon + 100 moedas) e ausência de spawner fora dos passos
 - **Endless**: desbloqueio pela campanha, avanço de salas com limpeza, mini-BOSS/BOSS
   nas salas 10/25, dificuldade escalando e rankings locais (sala, score, combo)
+- **Conquistas + Bestiário**: registro de abates por tipo (incl. BOSS), desbloqueio de
+  conquistas com recompensa, sem duplicação, e persistência do maior combo
 
 ## Fora do escopo desta fase
 Refino de atributos, conjuntos (sets), rankings online (servidor) e coop —

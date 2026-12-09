@@ -230,7 +230,8 @@ function defaultMeta(){
               sombra: { unlocked: false, level: 1, xp: 0, stars: 0 },
               vetes:  { unlocked: false, level: 1, xp: 0, stars: 0 } },
     inv: [], eq: { weapon: null, armor: null, acc: null }, eventBest: {}, tutorialDone: false,
-    rankings: { rooms: 0, score: 0, combo: 0 } };
+    rankings: { rooms: 0, score: 0, combo: 0 },
+    bestiary: {}, achv: {}, stats: { runs: 0, bestCombo: 0 } };
   m.eq.weapon = makeItem('weapon', 0);
   return m;
 }
@@ -244,6 +245,9 @@ function loadMeta(){
       if (!meta.tabMap) meta.tabMap = 1;
       if (!meta.eventBest) meta.eventBest = {};
       if (!meta.rankings) meta.rankings = { rooms: 0, score: 0, combo: 0 };
+      if (!meta.bestiary) meta.bestiary = {};
+      if (!meta.achv) meta.achv = {};
+      if (!meta.stats) meta.stats = { runs: 0, bestCombo: 0 };
       return;
     }
   } catch (e) {}
@@ -330,6 +334,51 @@ function buyShopItem(i){
   saveMeta();
   return true;
 }
+
+// Coleção (GDD 7.2): livro de inimigos + conquistas com recompensas
+const BESTIARY = {
+  grunt:    { name: 'Grunt',     weak: 'Sem resistências; cai rápido para explosão em área.',            reward: '2 XP · moedas' },
+  shooter:  { name: 'Atirador',  weak: 'Para para atirar de longe — feche a distância na pausa.',        reward: '3 XP' },
+  flyer:    { name: 'Voador',    weak: 'Rápido e errático; perfuração e raio em cadeia ajudam.',         reward: '3 XP' },
+  exploder: { name: 'Explosivo', weak: 'Corre até você e detona; esquive no telegraph vermelho.',        reward: '4 XP' },
+  elite:    { name: 'Elite',     weak: 'Muito resistente; dropa baú, shards e equipamentos.',            reward: '14 XP · baú · shards' },
+  boss:     { name: 'BOSS',      weak: '3 fases com ataques telegrafados; saia das áreas vermelhas.',    reward: '200 pts · 3 shards · 2 Mat.Evo · drop ≥ Raro' },
+};
+function bookKills(m){ let s = 0; for (const k in (m.bestiary || {})) s += m.bestiary[k]; return s; }
+function totalStars(m){ let s = 0; for (const k in m.prog.stars) s += m.prog.stars[k]; return s; }
+const ACHIEVEMENTS = [
+  { id: 'first_kill', name: 'Primeiro Sangue',     desc: 'Derrote seu primeiro inimigo',   reward: { coins: 25 },  check: m => bookKills(m) >= 1 },
+  { id: 'kills_100',  name: 'Exterminador',        desc: 'Derrote 100 inimigos',           reward: { coins: 100 }, check: m => bookKills(m) >= 100 },
+  { id: 'kills_1000', name: 'Flagelo',             desc: 'Derrote 1.000 inimigos',         reward: { coins: 500 }, check: m => bookKills(m) >= 1000 },
+  { id: 'boss_1',     name: 'Caçador de Bosses',   desc: 'Derrote seu primeiro BOSS',      reward: { evoMat: 2 },  check: m => m.bossKills >= 1 },
+  { id: 'boss_10',    name: 'Pesadelo dos Bosses', desc: 'Derrote 10 BOSSes',              reward: { shards: 10 }, check: m => m.bossKills >= 10 },
+  { id: 'combo_50',   name: 'Imparável',           desc: 'Alcance combo x50 em uma run',   reward: { coins: 150 }, check: m => (m.stats && m.stats.bestCombo || 0) >= 50 },
+  { id: 'stars_15',   name: 'Explorador',          desc: 'Conquiste 15 estrelas na campanha', reward: { coins: 200 }, check: m => totalStars(m) >= 15 },
+  { id: 'stars_144',  name: 'Perfeição',           desc: 'Conquiste as 144 estrelas',      reward: { evoMat: 5 },  check: m => totalStars(m) >= 144 },
+  { id: 'rich',       name: 'Tesouro',             desc: 'Acumule 2.000 moedas',           reward: { evoMat: 1 },  check: m => m.coins >= 2000 },
+  { id: 'armory',     name: 'Arsenal',             desc: 'Tenha 10 equipamentos no inventário', reward: { coins: 100 }, check: m => m.inv.length >= 10 },
+];
+function checkAchievements(){
+  if (!meta.achv) meta.achv = {};
+  const gained = [];
+  for (const a of ACHIEVEMENTS) {
+    if (meta.achv[a.id]) continue;
+    if (a.check(meta)) { meta.achv[a.id] = true; gained.push(a); }
+  }
+  if (gained.length) {
+    for (const a of gained) {
+      if (a.reward.coins) meta.coins += a.reward.coins;
+      if (a.reward.shards) meta.shards += a.reward.shards;
+      if (a.reward.evoMat) meta.evoMat += a.reward.evoMat;
+    }
+    if (game) game.achvGained = (game.achvGained || []).concat(gained.map(a => a.name + ' (' + a.rewardText() + ')'));
+    saveMeta();
+  }
+  return gained;
+}
+ACHIEVEMENTS.forEach(a => {
+  a.rewardText = () => Object.entries(a.reward).map(([k, v]) => ({ coins: v + ' moedas', shards: v + ' shards', evoMat: v + ' Mat.Evo' })[k]).join(' + ');
+});
 
 // ---------------------------------------------------------------- /Core ----
 let game, player, enemies, bullets, ebullets, gems, coins, particles, texts, pickups, chains;
@@ -566,6 +615,8 @@ function chainLightning(from, jumps, dmg){
 function killEnemy(e){
   if (e.dead) return;
   e.dead = true;
+  if (!meta.bestiary) meta.bestiary = {};
+  meta.bestiary[e.type] = (meta.bestiary[e.type] || 0) + 1;
   game.kills++;
   game.combo++;
   if (game.combo > (game.maxCombo || 0)) game.maxCombo = game.combo;
@@ -1131,6 +1182,8 @@ function update(dt){
     game.boss.counted = true;
     game.bossDefeated++;
     meta.bossKills++;
+    if (!meta.bestiary) meta.bestiary = {};
+    meta.bestiary.boss = (meta.bestiary.boss || 0) + 1;
     meta.evoMat += 2;
     game.shardsGained += 3;
     game.score += 200;
@@ -1200,6 +1253,10 @@ function endRun(victory){
   // Progressão permanente: moedas, shards, XP de herói, drops de equipamento
   meta.coins += game.coins;
   meta.shards += game.shardsGained;
+  if (!meta.stats) meta.stats = { runs: 0, bestCombo: 0 };
+  meta.stats.runs++;
+  meta.stats.bestCombo = Math.max(meta.stats.bestCombo || 0, game.maxCombo || 0);
+  checkAchievements();
   game.heroXpGain = game.kills * 2 + Math.floor(game.time / 2);
   const h = hero();
   h.xp += game.heroXpGain;
@@ -1663,6 +1720,7 @@ function drawResults(){
     'XP do herói: +' + game.heroXpGain + (game.leveledUp ? '  ·  LEVEL UP! Agora Nv.' + hero().level : ''),
   ];
   if (game.mode === 'tutorial') rows.push('Recompensa: 1 arma Uncommon + 100 moedas');
+  if (game.achvGained && game.achvGained.length) rows.push('🏆 Conquistas: ' + game.achvGained.join(', '));
   if (game.mode === 'stage' && victory) {
     ctx.fillStyle = '#ffd45b';
     const label = MAPS[game.stageMap - 1].name + ' — Fase ' + (game.stageIdx + 1) + (game.stageIdx === STAGES_PER_MAP - 1 ? ' (BOSS)' : '');
@@ -1728,17 +1786,17 @@ function drawMetaMenu(){
   ctx.textAlign = 'left';
 
   // Abas
-  const tabs = [['play', 'JOGAR'], ['stage', 'STAGE'], ['heroes', 'HERÓIS'], ['gear', 'EQUIP'], ['event', 'EVENTO'], ['shop', 'LOJA']];
+  const tabs = [['play', 'JOGAR'], ['stage', 'STAGE'], ['heroes', 'HERÓIS'], ['gear', 'EQUIP'], ['event', 'EVENTO'], ['shop', 'LOJA'], ['book', 'BESTIÁRIO'], ['achv', 'CONQUISTAS']];
   let tx = 20;
   for (const [id, label] of tabs) {
     const active = meta.tab === id;
     ctx.fillStyle = active ? '#4de3ff' : 'rgba(255,255,255,0.08)';
-    ctx.fillRect(tx, 64, 118, 34);
+    ctx.fillRect(tx, 64, 88, 34);
     ctx.fillStyle = active ? '#0b0e1a' : '#9fb0d0';
-    ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
-    ctx.fillText(label, tx + 59, 86);
-    uiRects.push({ x: tx, y: 64, w: 118, h: 34, fn: () => { meta.tab = id; saveMeta(); } });
-    tx += 126;
+    ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(label, tx + 44, 85);
+    uiRects.push({ x: tx, y: 64, w: 88, h: 34, fn: () => { meta.tab = id; saveMeta(); } });
+    tx += 94;
   }
   ctx.textAlign = 'left';
 
@@ -1747,6 +1805,8 @@ function drawMetaMenu(){
   else if (meta.tab === 'heroes') drawTabHeroes();
   else if (meta.tab === 'event') drawTabEvent();
   else if (meta.tab === 'shop') drawTabShop();
+  else if (meta.tab === 'book') drawTabBook();
+  else if (meta.tab === 'achv') drawTabAchv();
   else drawTabGear();
 }
 
@@ -1887,6 +1947,58 @@ function drawTabShop(){
   }
   ctx.fillStyle = '#5a6480'; ctx.font = '11px monospace';
   ctx.fillText('Moedas: ' + meta.coins + ' · ofertas renovam a cada dia', 20, H - 30);
+}
+
+function drawTabBook(){
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 15px monospace';
+  ctx.fillText('LIVRO DE INIMIGOS (GDD 7.2) — abates registrados automaticamente', 20, 140);
+  const cw = Math.min(240, (W - 60) / 3 - 10), ch = 170;
+  let i = 0;
+  for (const key of Object.keys(BESTIARY)) {
+    const d = BESTIARY[key], n = (meta.bestiary || {})[key] || 0;
+    const x = 20 + (i % 3) * (cw + 12), y = 156 + Math.floor(i / 3) * (ch + 12);
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(x, y, cw, ch);
+    ctx.strokeStyle = n > 0 ? '#4de3ff' : '#2a3552'; ctx.lineWidth = 2; ctx.strokeRect(x, y, cw, ch);
+    ctx.textAlign = 'left';
+    if (n === 0) {
+      ctx.fillStyle = '#5a6480'; ctx.font = 'bold 16px monospace';
+      ctx.fillText('???', x + 14, y + 30);
+      ctx.font = '11px monospace';
+      ctx.fillText('Derrote para registrar', x + 14, y + 52);
+    } else {
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 15px monospace';
+      ctx.fillText(d.name, x + 14, y + 28);
+      ctx.fillStyle = '#5bff8a'; ctx.font = 'bold 12px monospace';
+      ctx.fillText('Abates: ' + n, x + 14, y + 48);
+      ctx.fillStyle = '#9fb0d0'; ctx.font = '10px monospace';
+      wrapText('Fraqueza: ' + d.weak, x + 14, y + 70, cw - 28, 13);
+      ctx.fillStyle = '#ffd45b';
+      wrapText('Recompensas: ' + d.reward, x + 14, y + 116, cw - 28, 13);
+    }
+    i++;
+  }
+}
+
+function drawTabAchv(){
+  const done = ACHIEVEMENTS.filter(a => meta.achv[a.id]).length;
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 15px monospace';
+  ctx.fillText('CONQUISTAS (GDD 7.2) — ' + done + '/' + ACHIEVEMENTS.length, 20, 140);
+  const cw = Math.min(360, (W - 60) / 2 - 10), ch = 84;
+  ACHIEVEMENTS.forEach((a, i) => {
+    const x = 20 + (i % 2) * (cw + 12), y = 156 + Math.floor(i / 2) * (ch + 10);
+    const ok = !!meta.achv[a.id];
+    ctx.fillStyle = ok ? 'rgba(91,255,138,0.10)' : 'rgba(255,255,255,0.04)';
+    ctx.fillRect(x, y, cw, ch);
+    ctx.strokeStyle = ok ? '#5bff8a' : '#2a3552'; ctx.lineWidth = 2; ctx.strokeRect(x, y, cw, ch);
+    ctx.fillStyle = ok ? '#5bff8a' : '#5a6480'; ctx.font = 'bold 18px monospace';
+    ctx.fillText(ok ? '✓' : '✗', x + 14, y + 34);
+    ctx.fillStyle = ok ? '#fff' : '#9fb0d0'; ctx.font = 'bold 13px monospace';
+    ctx.fillText(a.name, x + 42, y + 26);
+    ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace';
+    ctx.fillText(a.desc, x + 42, y + 46);
+    ctx.fillStyle = '#ffd45b';
+    ctx.fillText('Recompensa: ' + a.rewardText(), x + 42, y + 66);
+  });
 }
 
 function drawTabPlay(){
@@ -2030,6 +2142,7 @@ function drawTabGear(){
 loadMeta();
 ensureShop();
 resetRunState();
+checkAchievements();
 requestAnimationFrame(loop);
 </script>
 </body>

@@ -404,4 +404,54 @@ test('Endless: rankings locais registram sala, score e maior combo', () => {
   assert.strictEqual(meta.rankings.combo, 30, 'recorde de combo não reduz');
 });
 
+console.log('— Conquistas + Bestiário (GDD 7.2) —');
+test('bestiário registra abates por tipo, incluindo BOSS', () => {
+  meta.bestiary = {};
+  reseed(51);
+  startStage(1, 0);
+  spawnEnemyAt('grunt', player.x + 60, player.y);
+  damageEnemy(enemies[0], 9999, {});
+  assert.ok((meta.bestiary.grunt || 0) >= 1, 'grunt registrado');
+  spawnEnemyAt('elite', player.x + 60, player.y);
+  damageEnemy(enemies.find(e => !e.dead), 9999, {});
+  assert.ok((meta.bestiary.elite || 0) >= 1, 'elite registrado');
+  spawnBoss();
+  game.boss.hp = 0; game.boss.dead = true;
+  update(1 / 60);
+  assert.ok((meta.bestiary.boss || 0) >= 1, 'BOSS registrado');
+});
+test('conquistas desbloqueiam com recompensa e não duplicam', () => {
+  meta.achv = {}; meta.bestiary = { grunt: 1 }; meta.bossKills = 0;
+  meta.coins = 100; meta.evoMat = 0; meta.shards = 0; meta.inv = [];
+  meta.prog.stars = {}; meta.stats = { runs: 0, bestCombo: 0 };
+  checkAchievements();
+  assert.ok(meta.achv.first_kill, 'Primeiro Sangue desbloqueada');
+  assert.strictEqual(meta.coins, 125, '+25 moedas de recompensa');
+  meta.coins = 2000;
+  meta.prog.stars = { m1s0: 3, m1s1: 3, m1s2: 3, m1s3: 3, m1s4: 3 };
+  checkAchievements();
+  assert.ok(meta.achv.rich, 'Tesouro desbloqueada');
+  assert.ok(meta.achv.stars_15, 'Explorador desbloqueada');
+  assert.strictEqual(meta.evoMat, 1, 'Tesouro pagou 1 Mat.Evo');
+  assert.strictEqual(meta.coins, 2200, '+200 moedas do Explorador');
+  const n = Object.keys(meta.achv).length;
+  checkAchievements();
+  assert.strictEqual(Object.keys(meta.achv).length, n, 'sem duplicação de conquistas');
+});
+test('maior combo persiste nas estatísticas e libera a conquista', () => {
+  meta.stats = { runs: 0, bestCombo: 0 }; meta.achv = {};
+  reseed(61);
+  startRun();
+  game.maxCombo = 60;
+  endRun(false);
+  assert.ok(meta.stats.bestCombo >= 60, 'bestCombo persistido');
+  assert.ok(meta.achv.combo_50, 'Imparável desbloqueada');
+});
+test('bestiário cobre todos os inimigos e as conquistas têm recompensa', () => {
+  for (const k of Object.keys(ENEMY_DEFS)) assert.ok(BESTIARY[k], 'entrada para ' + k);
+  assert.ok(BESTIARY.boss, 'entrada para BOSS');
+  assert.ok(ACHIEVEMENTS.length >= 10);
+  assert.ok(ACHIEVEMENTS.every(a => a.rewardText()), 'todas com recompensa descrita');
+});
+
 console.log('\n' + passed + ' testes passaram.');
