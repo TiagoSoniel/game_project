@@ -228,7 +228,7 @@ function defaultMeta(){
     heroes: { brutus: { unlocked: true, level: 1, xp: 0, stars: 0 },
               sombra: { unlocked: false, level: 1, xp: 0, stars: 0 },
               vetes:  { unlocked: false, level: 1, xp: 0, stars: 0 } },
-    inv: [], eq: { weapon: null, armor: null, acc: null }, eventBest: {} };
+    inv: [], eq: { weapon: null, armor: null, acc: null }, eventBest: {}, tutorialDone: false };
   m.eq.weapon = makeItem('weapon', 0);
   return m;
 }
@@ -944,18 +944,24 @@ function update(dt){
   player.fireTimer -= dt;
   if (player.fireTimer <= 0) { player.fireTimer = interval; fire(); }
 
-  // Eventos anti-monotonia
-  game.eventTimer -= dt;
-  if (game.eventTimer <= 0) { game.eventTimer = rand(26, 34); if (!game.boss || game.boss.dead) randomEvent(); }
+  // Tutorial: sem spawner/eventos aleatórios; progresso dos passos (GDD 7.3)
+  if (game.mode === 'tutorial') {
+    tutUpdate();
+    if (game.state !== 'playing') return;
+  } else {
+    // Eventos anti-monotonia
+    game.eventTimer -= dt;
+    if (game.eventTimer <= 0) { game.eventTimer = rand(26, 34); if (!game.boss || game.boss.dead) randomEvent(); }
 
-  // Spawner com dificuldade escalando pelo tempo
-  game.spawnTimer -= dt;
-  if (game.spawnTimer <= 0) {
-    const stageSpd = game.mode === 'stage' ? 1 + 0.12 * game.stageIdx + 0.15 * (game.stageMap - 1) : 1;
-    const rate = clamp((1.9 - game.time / 90) / stageSpd, 0.4, 1.9);
-    game.spawnTimer = rate;
-    const n = 1 + Math.floor(game.time / 75) + Math.floor((game.mode === 'stage' ? game.stageMap - 1 : 0) / 2);
-    for (let i = 0; i < n; i++) spawnEnemy(randomEnemyType());
+    // Spawner com dificuldade escalando pelo tempo
+    game.spawnTimer -= dt;
+    if (game.spawnTimer <= 0) {
+      const stageSpd = game.mode === 'stage' ? 1 + 0.12 * game.stageIdx + 0.15 * (game.stageMap - 1) : 1;
+      const rate = clamp((1.9 - game.time / 90) / stageSpd, 0.4, 1.9);
+      game.spawnTimer = rate;
+      const n = 1 + Math.floor(game.time / 75) + Math.floor((game.mode === 'stage' ? game.stageMap - 1 : 0) / 2);
+      for (let i = 0; i < n; i++) spawnEnemy(randomEnemyType());
+    }
   }
 
   if (game.mode === 'survival' && !game.bossSpawned && game.time >= 90) spawnBoss();
@@ -1217,6 +1223,76 @@ function startEvent(ei, di){
   meta.eventDiff = di; saveMeta();
 }
 
+// ------------------------------------------- /Run · Tutorial (GDD 7.3) -----
+const TUT_STEPS = [
+  { id: 'move',    title: 'MOVIMENTO',          desc: 'WASD / setas / joystick para se mover', goal: 'Ande um pouco' },
+  { id: 'shoot',   title: 'TIRO AUTOMÁTICO',    desc: 'O disparo é automático, mirando o inimigo mais próximo', goal: 'Elimine 2 inimigos' },
+  { id: 'dodge',   title: 'ESQUIVA',            desc: 'Shift (teclado) ou toque na metade direita: invencibilidade de 0,22s', goal: 'Esquive 1×' },
+  { id: 'collect', title: 'COLETA AUTOMÁTICA',  desc: 'Moedas e XP são atraídos pelo ímã de coleta', goal: 'Colete as moedas' },
+  { id: 'levelup', title: 'LEVEL UP',           desc: 'Ao subir de nível, escolha 1 de 3 cartas de habilidade', goal: 'Escolha uma carta' },
+  { id: 'active',  title: 'HABILIDADE [E]',     desc: 'Cada herói tem uma habilidade ativa com cooldown', goal: 'Use a habilidade' },
+];
+function startTutorial(){
+  audioInit();
+  if (AC && AC.state === 'suspended') AC.resume();
+  resetRunState();
+  game.mode = 'tutorial';
+  game.tut = { step: 0, moved: 0, lx: player.x, ly: player.y, dodged: false };
+  game.state = 'playing';
+  game.msg = 'TUTORIAL'; game.msgT = 2;
+  tutSetup(0);
+}
+function tutSetup(i){
+  const id = TUT_STEPS[i].id;
+  if (id === 'shoot') { spawnEnemyAt('grunt', player.x + 170, player.y); spawnEnemyAt('grunt', player.x - 170, player.y); }
+  if (id === 'collect') for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; coins.push({ x: player.x + Math.cos(a) * 95, y: player.y + Math.sin(a) * 95, vx: 0, vy: 0, t: 0, val: 4 }); }
+  if (id === 'levelup') gainXP(game.xpNext);
+  if (id === 'active') player.actCd = 0;
+}
+function tutUpdate(){
+  const t = game.tut;
+  if (!t || t.step >= TUT_STEPS.length) return;
+  const id = TUT_STEPS[t.step].id;
+  if (id === 'move') {
+    t.moved += Math.hypot(player.x - t.lx, player.y - t.ly); t.lx = player.x; t.ly = player.y;
+    if (t.moved >= 150) tutNext();
+  }
+  else if (id === 'shoot' && game.kills >= 2) tutNext();
+  else if (id === 'dodge') { if (player.dodgeT > 0) t.dodged = true; if (t.dodged) tutNext(); }
+  else if (id === 'collect' && game.coins >= 16) tutNext();
+  else if (id === 'levelup' && game.level >= 2 && game.state === 'playing') tutNext();
+  else if (id === 'active' && player.actCd > 0) tutNext();
+}
+function tutNext(){
+  const t = game.tut;
+  t.step++;
+  if (t.step >= TUT_STEPS.length) {
+    if (meta.inv.length < 30) meta.inv.push(makeItem('weapon', 1));
+    meta.coins += 100;
+    meta.tutorialDone = true;
+    saveMeta();
+    game.msg = 'TUTORIAL CONCLUÍDO!'; game.msgT = 4;
+    endRun(true);
+  } else {
+    game.msg = TUT_STEPS[t.step].title; game.msgT = 2;
+    sfx('level'); burst(player.x, player.y, '#5bff8a', 20, 240);
+    tutSetup(t.step);
+  }
+}
+function drawTutorialHUD(){
+  if (game.mode !== 'tutorial' || !game.tut || game.tut.step >= TUT_STEPS.length) return;
+  const st = TUT_STEPS[game.tut.step];
+  const bw = Math.min(620, W - 40), bx = (W - bw) / 2;
+  ctx.fillStyle = 'rgba(5,8,18,0.78)'; ctx.fillRect(bx, 8, bw, 58);
+  ctx.strokeStyle = '#5bff8a'; ctx.lineWidth = 2; ctx.strokeRect(bx, 8, bw, 58);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#5bff8a'; ctx.font = 'bold 14px monospace';
+  ctx.fillText('TUTORIAL ' + (game.tut.step + 1) + '/' + TUT_STEPS.length + ' — ' + st.title + ' · ' + st.goal, W / 2, 30);
+  ctx.fillStyle = '#c9d4ee'; ctx.font = '12px monospace';
+  ctx.fillText(st.desc, W / 2, 50);
+  ctx.textAlign = 'left';
+}
+
 // ---------------------------------------------------------------- /UI -----
 function render(){
   ctx.save();
@@ -1307,6 +1383,7 @@ function render(){
     }
 
     drawHUD();
+    drawTutorialHUD();
     if (game.state === 'levelup') drawLevelUp();
     if (game.state === 'gameover' || game.state === 'victory') drawResults();
   } else {
@@ -1507,6 +1584,7 @@ function drawResults(){
   ctx.fillStyle = victory ? '#5bff8a' : '#ff5b5b';
   ctx.font = 'bold 40px monospace';
   const title = !victory ? 'VOCÊ CAIU'
+    : game.mode === 'tutorial' ? 'TUTORIAL CONCLUÍDO!'
     : game.mode === 'event' ? 'EVENTO CONCLUÍDO!'
     : game.mode === 'stage' && game.stageIdx < STAGES_PER_MAP - 1 ? 'FASE CONCLUÍDA!'
     : 'BOSS DERROTADO!';
@@ -1518,6 +1596,7 @@ function drawResults(){
     'Moedas ganhas: +' + game.coins + '  ·  Shards: +' + game.shardsGained,
     'XP do herói: +' + game.heroXpGain + (game.leveledUp ? '  ·  LEVEL UP! Agora Nv.' + hero().level : ''),
   ];
+  if (game.mode === 'tutorial') rows.push('Recompensa: 1 arma Uncommon + 100 moedas');
   if (game.mode === 'stage' && victory) {
     ctx.fillStyle = '#ffd45b';
     const label = MAPS[game.stageMap - 1].name + ' — Fase ' + (game.stageIdx + 1) + (game.stageIdx === STAGES_PER_MAP - 1 ? ' (BOSS)' : '');
@@ -1758,7 +1837,12 @@ function drawTabPlay(){
     sy += 60;
   }
   const bw = 300;
-  uiBtn((W - bw) / 2, H - 110, bw, 56, '▶  SOBREVIVÊNCIA COM ' + HEROES[hid].name, startRun, 'rgba(91,255,138,0.15)');
+  if (!meta.tutorialDone) {
+    uiBtn((W - bw) / 2, H - 182, bw, 52, '▶ TUTORIAL INTERATIVO (2 min)\nganha 1 arma Uncommon + 100 moedas', startTutorial, 'rgba(91,255,138,0.22)');
+    uiBtn((W - bw) / 2, H - 118, bw, 50, '▶  SOBREVIVÊNCIA COM ' + HEROES[hid].name, startRun, 'rgba(91,255,138,0.15)');
+  } else {
+    uiBtn((W - bw) / 2, H - 110, bw, 56, '▶  SOBREVIVÊNCIA COM ' + HEROES[hid].name, startRun, 'rgba(91,255,138,0.15)');
+  }
   ctx.fillStyle = '#5a6480'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
   ctx.fillText('Moedas, shards, XP e equipamentos dropados na run são salvos ao terminar.', W / 2, H - 30);
   ctx.textAlign = 'left';

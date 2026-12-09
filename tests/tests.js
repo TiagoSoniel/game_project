@@ -300,4 +300,45 @@ test('dificuldade do evento escala os inimigos e a meta conclui a run', () => {
   assert.strictEqual(game.state, 'victory', 'atingir a meta de tempo conclui o evento');
 });
 
+console.log('— Tutorial interativo (GDD 7.3) —');
+test('tutorial: sequência de passos interativos até a recompensa', () => {
+  meta.tutorialDone = false; meta.inv = []; meta.coins = 0;
+  reseed(11);
+  startTutorial();
+  assert.strictEqual(game.mode, 'tutorial');
+  assert.strictEqual(game.tut.step, 0);
+  keys.KeyD = true;
+  let guard = 0;
+  while (game.tut.step === 0 && guard++ < 600 && game.state === 'playing') update(1 / 60);
+  keys.KeyD = false;
+  assert.strictEqual(game.tut.step, 1, 'movimento conclui o passo 1');
+  guard = 0;
+  while (game.tut.step === 1 && guard++ < 1200 && game.state === 'playing') update(1 / 60);
+  assert.strictEqual(game.tut.step, 2, 'tiro automático elimina os 2 inimigos');
+  tryDodge();
+  update(1 / 60);
+  assert.strictEqual(game.tut.step, 3, 'esquiva conclui o passo 3');
+  guard = 0;
+  while (game.tut.step === 3 && guard++ < 600 && game.state === 'playing') update(1 / 60);
+  assert.strictEqual(game.tut.step, 4, 'ímã de coleta recolhe as moedas');
+  assert.strictEqual(game.state, 'levelup', 'popup de level up aberto');
+  chooseSkill(0);
+  update(1 / 60);
+  assert.strictEqual(game.tut.step, 5, 'escolha de carta conclui o passo 5');
+  useAbility();
+  update(1 / 60);
+  assert.strictEqual(game.state, 'victory', 'tutorial concluído com vitória');
+  assert.ok(meta.tutorialDone, 'meta.tutorialDone persistido');
+  assert.ok(meta.inv.some(i => i.type === 'weapon' && i.rar === 1), 'recompensa: 1 arma Uncommon');
+  assert.ok(meta.coins >= 100, 'recompensa: +100 moedas');
+});
+test('tutorial: sem spawner de inimigos aleatórios fora dos passos', () => {
+  meta.tutorialDone = false;
+  reseed(23);
+  startTutorial();
+  for (let i = 0; i < 180; i++) update(1 / 60);
+  assert.strictEqual(game.tut.step, 0, 'parado, o tutorial não avança');
+  assert.strictEqual(enemies.length, 0, 'nenhum inimigo surge sem o passo pedir');
+});
+
 console.log('\n' + passed + ' testes passaram.');
