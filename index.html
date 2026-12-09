@@ -228,7 +228,7 @@ function defaultMeta(){
     heroes: { brutus: { unlocked: true, level: 1, xp: 0, stars: 0 },
               sombra: { unlocked: false, level: 1, xp: 0, stars: 0 },
               vetes:  { unlocked: false, level: 1, xp: 0, stars: 0 } },
-    inv: [], eq: { weapon: null, armor: null, acc: null } };
+    inv: [], eq: { weapon: null, armor: null, acc: null }, eventBest: {} };
   m.eq.weapon = makeItem('weapon', 0);
   return m;
 }
@@ -240,6 +240,7 @@ function loadMeta(){
       meta = JSON.parse(s);
       if (!meta.prog) meta.prog = { unlocked: { 1: 1 }, stars: {} };
       if (!meta.tabMap) meta.tabMap = 1;
+      if (!meta.eventBest) meta.eventBest = {};
       return;
     }
   } catch (e) {}
@@ -274,6 +275,59 @@ const ENEMY_DEFS = {
 };
 const MILESTONES = [10, 25, 50, 100, 150, 200, 300];
 
+// Eventos semanais (GDD 5.3): day = Date.getDay() (0=Dom, 1=Seg, ..., 6=Sáb)
+const DAY_NAMES = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const EVENT_DIFFS = [
+  { name: 'Fácil',     mul: 0.8, reward: 1.0 },
+  { name: 'Normal',    mul: 1.0, reward: 1.6 },
+  { name: 'Difícil',   mul: 1.3, reward: 2.4 },
+  { name: 'Nightmare', mul: 1.7, reward: 3.5 },
+];
+const EVENTS = [
+  { id: 'horda',    day: 1, name: 'Horda Infinita',         type: 'survive',  goal: 120, milestone: [0.5, 1], desc: 'Sobreviva 120s à horda crescente.' },
+  { id: 'bossrush', day: 2, name: 'Caça ao BOSS',           type: 'bossrush', bosses: 3, milestone: [1 / 3, 2 / 3, 1], desc: 'Derrote 3 BOSSes seguidos.' },
+  { id: 'tempo',    day: 3, name: 'Corrida contra o Tempo', type: 'timetrial', goal: 60, targetKills: 40, milestone: [0.5, 1], desc: '40 abates em até 60s.' },
+  { id: 'nodmg',    day: 4, name: 'Sem Dano',               type: 'nodamage', goal: 60, milestone: [0.5, 1], desc: 'Sobreviva 60s sem tomar dano.' },
+  { id: 'sniper',   day: 5, name: 'Sniper',                 type: 'sniper',   goal: 75, milestone: [0.5, 1], desc: 'Alcance +80%; sobreviva 75s.' },
+  { id: 'caos',     day: 6, name: 'Caos',                   type: 'chaos',    goal: 90, milestone: [0.5, 1], desc: 'Inimigos aleatórios por 90s.' },
+  { id: 'dupla',    day: 0, name: 'Recompensa Dupla',       type: 'double',   goal: 90, milestone: [0.5, 1], desc: 'Drops em dobro por 90s.' },
+];
+function todayEvent(day){ return EVENTS.find(e => e.day === (day === undefined ? new Date().getDay() : day)); }
+
+// Loja in-game (GDD 6.3): rotação diária determinística de 3 itens com desconto
+const SHOP_POOL = [
+  { id: 'evo1',    name: '1× Mat. Evo',    desc: 'Material de evolução de arma', cost: 120, apply: () => { meta.evoMat += 1; } },
+  { id: 'evo2',    name: '2× Mat. Evo',    desc: 'Material de evolução de arma', cost: 220, apply: () => { meta.evoMat += 2; } },
+  { id: 'shard5',  name: '5× Shards',      desc: 'Shards de herói',              cost: 150, apply: () => { meta.shards += 5; } },
+  { id: 'shard12', name: '12× Shards',     desc: 'Shards de herói',              cost: 330, apply: () => { meta.shards += 12; } },
+  { id: 'wRare',   name: 'Arma Rara',      desc: 'Arma Rara garantida',          cost: 420, apply: () => { meta.inv.push(makeItem('weapon', 2)); } },
+  { id: 'wEpic',   name: 'Arma Épica',     desc: 'Arma Épica garantida',         cost: 850, apply: () => { meta.inv.push(makeItem('weapon', 3)); } },
+  { id: 'aEpic',   name: 'Armadura Épica', desc: 'Armadura Épica garantida',     cost: 800, apply: () => { meta.inv.push(makeItem('armor', 3)); } },
+  { id: 'cRare',   name: 'Acessório Raro', desc: 'Acessório Raro garantido',     cost: 380, apply: () => { meta.inv.push(makeItem('acc', 2)); } },
+];
+function hashStr(s){ let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 1000000007; return h; }
+function todayStr(){ return new Date().toISOString().slice(0, 10); }
+function ensureShop(day){
+  day = day || todayStr();
+  if (meta.shop && meta.shop.day === day) return;
+  const h = hashStr(day), idxs = [];
+  let cur = h % SHOP_POOL.length, guard = 0;
+  while (idxs.length < 3 && guard++ < 50) { if (!idxs.includes(cur)) idxs.push(cur); cur = (cur + 1 + (h % 5)) % SHOP_POOL.length; }
+  meta.shop = { day, idxs, bought: [false, false, false], disc: idxs.map((_, i) => [0, 10, 20, 30][(h + i * 3) % 4]) };
+  saveMeta();
+}
+function shopCost(i){ return Math.round(SHOP_POOL[meta.shop.idxs[i]].cost * (1 - meta.shop.disc[i] / 100)); }
+function buyShopItem(i){
+  if (!meta.shop || meta.shop.bought[i]) return false;
+  const cost = shopCost(i);
+  if (meta.coins < cost) return false;
+  meta.coins -= cost;
+  meta.shop.bought[i] = true;
+  SHOP_POOL[meta.shop.idxs[i]].apply();
+  saveMeta();
+  return true;
+}
+
 // ---------------------------------------------------------------- /Core ----
 let game, player, enemies, bullets, ebullets, gems, coins, particles, texts, pickups, chains;
 let owned = {};
@@ -283,7 +337,8 @@ function resetRunState(){
     shake: 0, hitstop: 0, combo: 0, comboTimer: 0, comboBuff: 0, nextMilestone: 0,
     eventTimer: 25, spawnTimer: 1, bossSpawned: false, boss: null, bossDefeated: 0,
     choices: [], msg: null, msgT: 0, runDrops: [], shardsGained: 0, heroXpGain: 0, leveledUp: false,
-    mode: 'survival', stageMap: 1, stageIdx: 0, goalTime: 0, damageTaken: false, starsEarned: 0 };
+    mode: 'survival', stageMap: 1, stageIdx: 0, goalTime: 0, damageTaken: false, starsEarned: 0,
+    eventId: null, eventDiff: 0, eventMul: 1, dropMul: 1, chaos: false, bossesKilled: 0, eventProg: 0, eventMs: 0 };
   player = { x: W / 2, y: H / 2, r: 14, hp: 100, maxhp: 100, shield: 0, maxshield: 0, shieldDelay: 0,
     speed: 230, dirx: 0, diry: 1, dodgeT: 0, dodgeCd: 0, maxDodge: 1, iframe: 0, fireTimer: 0,
     heat: 0, heatMax: 10, lockT: 0, actCd: 0, assassinNext: false, cureCount: 0, shieldLowUsed: false,
@@ -517,7 +572,7 @@ function killEnemy(e){
   sfx('kill', 1 + Math.min(game.combo, 30) * 0.02);
   shake(e.elite ? 6 : 1.5);
   hitstop(e.elite ? 0.08 : 0.02);
-  const dropLuck = 1 + s.luck;
+  const dropLuck = (1 + s.luck) * (game.dropMul || 1);
   gems.push({ x: e.x + rand(-6, 6), y: e.y + rand(-6, 6), vx: rand(-40, 40), vy: rand(-40, 40), t: 0, val: e.xp });
   const coinMul = game.mode === 'stage' ? 1 + (game.stageMap - 1) * 0.3 : 1;
   if (Math.random() < 0.35 * dropLuck) coins.push({ x: e.x + rand(-8, 8), y: e.y + rand(-8, 8), vx: rand(-60, 60), vy: rand(-60, 60), t: 0, val: Math.round(irand(1, 3) * coinMul) });
@@ -533,7 +588,7 @@ function killEnemy(e){
     player.cureCount++;
     if (player.cureCount >= 10) { player.cureCount = 0; player.hp = Math.min(player.maxhp, player.hp + player.maxhp * 0.05); addText(player.x, player.y - 30, '+5% HP', '#5bff8a', 14); }
   }
-  if (!e.elite && Math.random() < 0.015 * (1 + player.stats.luck)) dropEquipment(e.x, e.y, pickRarity());
+  if (!e.elite && Math.random() < 0.015 * (1 + player.stats.luck) * (game.dropMul || 1)) dropEquipment(e.x, e.y, pickRarity());
   game.score += e.elite ? 25 : 5;
 }
 
@@ -589,6 +644,10 @@ function hurtPlayer(dmg, opts){
     player.shieldDelay = 4;
     sfx('hurt'); shake(9); vibrate(120);
     burst(player.x, player.y, '#ff4444', 16, 220);
+  }
+  if (d > 0 && game.mode === 'event') {
+    const ev = EVENTS.find(e => e.id === game.eventId);
+    if (ev.type === 'nodamage') { game.msg = 'DANO TOMADO — EVENTO FALHOU'; game.msgT = 2; endRun(false); return; }
   }
   player.iframe = 0.8;
   if (player.hp <= 0) { player.hp = 0; endRun(false); }
@@ -674,7 +733,7 @@ function activeSynergies(){
 // ------------------------------------------------------- /Run · Stages -----
 function spawnEnemyAt(type, x, y){
   const d = ENEMY_DEFS[type];
-  const stageMul = game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : 1;
+  const stageMul = game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : game.mode === 'event' ? game.eventMul : 1;
   const hpMul = (1 + game.time / 60 * 0.4 + game.bossDefeated * 0.5) * stageMul;
   const dmgMul2 = (1 + game.time / 90 * 0.25) * (game.mode === 'stage' ? 1 + (stageDiff(game.stageMap, game.stageIdx) - 1) * 0.4 : 1);
   enemies.push({
@@ -695,6 +754,10 @@ function spawnEnemy(type){
 }
 
 function randomEnemyType(){
+  if (game.mode === 'event' && game.chaos) {
+    if (Math.random() < 0.08) return 'elite';
+    return pick(['grunt', 'shooter', 'flyer', 'exploder']);
+  }
   const t = game.time * (game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : 1);
   const pool = ['grunt'];
   if (t > 20) pool.push('shooter', 'grunt');
@@ -742,10 +805,12 @@ function openChest(p){
 // -------------------------------------------------------- /Run · Boss -----
 // BossSystem: 3 fases, ataques telegrafados (rajada, investida, impacto em área)
 function spawnBoss(){
+  const mul = game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : game.mode === 'event' ? game.eventMul : 1;
+  const esc = game.mode === 'event' ? 1 + 0.35 * (game.bossesKilled || 0) : 1 + game.bossDefeated * 0.6;
   game.boss = {
     isBoss: true, x: W / 2, y: -60, r: 46,
-    hp: 650 * (game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : 1) * (1 + game.bossDefeated * 0.6),
-    maxhp: 650 * (game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : 1) * (1 + game.bossDefeated * 0.6),
+    hp: 650 * mul * esc,
+    maxhp: 650 * mul * esc,
     color: '#ff3fa4', phase: 1, atkT: 2, atk: null, tele: 0, teleX: 0, teleY: 0, vx: 0, vy: 0,
     frozen: 0, poison: null, flash: 0, dead: false, entry: 1.5, charging: false,
   };
@@ -902,6 +967,15 @@ function update(dt){
     endRun(true);
   }
 
+  // Eventos semanais: condições de vitória/derrota (GDD 5.3)
+  if (game.mode === 'event') {
+    const ev = EVENTS.find(e => e.id === game.eventId);
+    if (ev.type === 'timetrial') {
+      if (game.kills >= ev.targetKills) endRun(true);
+      else if (game.time >= ev.goal) endRun(false);
+    } else if (ev.type !== 'bossrush' && game.time >= ev.goal) endRun(true);
+  }
+
   // Inimigos
   for (const e of enemies) {
     if (e.dead) continue;
@@ -1040,12 +1114,32 @@ function update(dt){
     game.boss = null;
     game.bossSpawned = false;
     game.eventTimer = 45;
-    endRun(true);
+    if (game.mode === 'event') {
+      const ev = EVENTS.find(e => e.id === game.eventId);
+      game.bossesKilled = (game.bossesKilled || 0) + 1;
+      if (ev.type === 'bossrush' && game.bossesKilled < ev.bosses) {
+        spawnBoss();
+        game.msg = 'BOSS ' + (game.bossesKilled + 1) + '/' + ev.bosses + '!'; game.msgT = 2.5;
+      } else endRun(true);
+    } else endRun(true);
   }
 }
 
 function endRun(victory){
   game.state = victory ? 'victory' : 'gameover';
+  if (game.mode === 'event') {
+    const ev = EVENTS.find(e => e.id === game.eventId), dif = EVENT_DIFFS[game.eventDiff];
+    let prog = 0;
+    if (ev.type === 'bossrush') prog = (game.bossesKilled || 0) / ev.bosses;
+    else if (ev.type === 'timetrial') prog = Math.min(1, game.kills / ev.targetKills);
+    else prog = Math.min(1, game.time / ev.goal);
+    game.eventProg = prog;
+    game.eventMs = ev.milestone.filter(f => prog >= f - 1e-9).length;
+    game.coins += Math.round((40 + 60 * prog) * dif.reward) + Math.round(25 * dif.reward) * game.eventMs;
+    if (!meta.eventBest) meta.eventBest = {};
+    const bk = ev.id + '_' + game.eventDiff;
+    meta.eventBest[bk] = Math.max(meta.eventBest[bk] || 0, game.score);
+  }
   if (game.mode === 'stage' && victory) {
     let stars = 1;
     if (player.hp >= player.maxhp * 0.5) stars++;
@@ -1104,6 +1198,23 @@ function startStage(m, i){
     game.msg = MAPS[m - 1].name + ' — Fase ' + (i + 1) + ': sobreviva ' + game.goalTime + 's';
   }
   game.msgT = 3;
+}
+
+// -------------------------------------------- /Modes · Eventos (GDD 5.3) -----
+function startEvent(ei, di){
+  audioInit();
+  if (AC && AC.state === 'suspended') AC.resume();
+  resetRunState();
+  const ev = EVENTS[ei], dif = EVENT_DIFFS[di];
+  game.mode = 'event'; game.eventId = ev.id; game.eventDiff = di;
+  game.eventMul = dif.mul; game.state = 'playing';
+  if (ev.type === 'sniper') { player.stats.range *= 1.8; player.stats.projspd *= 1.2; }
+  if (ev.type === 'chaos') game.chaos = true;
+  if (ev.type === 'double') game.dropMul = 2;
+  if (ev.type === 'bossrush') { spawnBoss(); game.msg = ev.name + ' — BOSS 1/' + ev.bosses; }
+  else { game.goalTime = ev.goal; game.msg = ev.name + ' (' + dif.name + ')'; }
+  game.msgT = 3;
+  meta.eventDiff = di; saveMeta();
 }
 
 // ---------------------------------------------------------------- /UI -----
@@ -1395,7 +1506,11 @@ function drawResults(){
   ctx.textAlign = 'center';
   ctx.fillStyle = victory ? '#5bff8a' : '#ff5b5b';
   ctx.font = 'bold 40px monospace';
-  ctx.fillText(victory ? 'BOSS DERROTADO!' : 'VOCÊ CAIU', W / 2, H / 2 - 90);
+  const title = !victory ? 'VOCÊ CAIU'
+    : game.mode === 'event' ? 'EVENTO CONCLUÍDO!'
+    : game.mode === 'stage' && game.stageIdx < STAGES_PER_MAP - 1 ? 'FASE CONCLUÍDA!'
+    : 'BOSS DERROTADO!';
+  ctx.fillText(title, W / 2, H / 2 - 90);
   ctx.fillStyle = '#fff'; ctx.font = 'bold 18px monospace';
   const rows = [
     'Pontuação: ' + game.score + '  ·  Recorde: ' + best.score,
@@ -1410,6 +1525,11 @@ function drawResults(){
     ctx.fillText(label + '   ' + '★'.repeat(game.starsEarned) + '☆'.repeat(3 - game.starsEarned), W / 2, H / 2 - 118);
     ctx.fillStyle = '#9fb0d0'; ctx.font = '12px monospace';
     ctx.fillText('1★ completar · 2★ HP ≥ 50% · 3★ sem tomar dano', W / 2, H / 2 - 98);
+  }
+  if (game.mode === 'event') {
+    const ev = EVENTS.find(e => e.id === game.eventId);
+    ctx.fillStyle = '#5bff8a'; ctx.font = 'bold 17px monospace';
+    ctx.fillText(ev.name + ' (' + EVENT_DIFFS[game.eventDiff].name + ') — progresso ' + Math.round((game.eventProg || 0) * 100) + '% · marcos: ' + (game.eventMs || 0), W / 2, H / 2 - 118);
   }
   let y = H / 2 - 60;
   for (const r of rows) { ctx.fillText(r, W / 2, y); y += 26; }
@@ -1458,23 +1578,25 @@ function drawMetaMenu(){
   ctx.textAlign = 'left';
 
   // Abas
-  const tabs = [['play', 'JOGAR'], ['stage', 'STAGE'], ['heroes', 'HERÓIS'], ['gear', 'EQUIPAMENTOS']];
+  const tabs = [['play', 'JOGAR'], ['stage', 'STAGE'], ['heroes', 'HERÓIS'], ['gear', 'EQUIP'], ['event', 'EVENTO'], ['shop', 'LOJA']];
   let tx = 20;
   for (const [id, label] of tabs) {
     const active = meta.tab === id;
     ctx.fillStyle = active ? '#4de3ff' : 'rgba(255,255,255,0.08)';
-    ctx.fillRect(tx, 64, 150, 34);
+    ctx.fillRect(tx, 64, 118, 34);
     ctx.fillStyle = active ? '#0b0e1a' : '#9fb0d0';
-    ctx.font = 'bold 13px monospace'; ctx.textAlign = 'center';
-    ctx.fillText(label, tx + 75, 86);
-    uiRects.push({ x: tx, y: 64, w: 150, h: 34, fn: () => { meta.tab = id; saveMeta(); } });
-    tx += 160;
+    ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(label, tx + 59, 86);
+    uiRects.push({ x: tx, y: 64, w: 118, h: 34, fn: () => { meta.tab = id; saveMeta(); } });
+    tx += 126;
   }
   ctx.textAlign = 'left';
 
   if (meta.tab === 'play') drawTabPlay();
   else if (meta.tab === 'stage') drawTabStage();
   else if (meta.tab === 'heroes') drawTabHeroes();
+  else if (meta.tab === 'event') drawTabEvent();
+  else if (meta.tab === 'shop') drawTabShop();
   else drawTabGear();
 }
 
@@ -1550,6 +1672,71 @@ function drawTabStage(){
   ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
   ctx.fillText('Estrelas: ' + totalStars + '/' + (MAPS.length * STAGES_PER_MAP * 3) + ' · Derrote o BOSS de um mapa para desbloquear o próximo', W / 2, H - 24);
   ctx.textAlign = 'left';
+}
+
+function drawTabEvent(){
+  const today = new Date().getDay();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 15px monospace';
+  ctx.fillText('EVENTOS SEMANAIS — um evento por dia (GDD 5.3)', 20, 140);
+  let y = 156;
+  for (const ev of EVENTS) {
+    const isToday = ev.day === today;
+    ctx.fillStyle = isToday ? 'rgba(91,255,138,0.10)' : 'rgba(255,255,255,0.04)';
+    ctx.fillRect(20, y, W - 40, 40);
+    ctx.strokeStyle = isToday ? '#5bff8a' : '#2a3552'; ctx.lineWidth = 1.5; ctx.strokeRect(20, y, W - 40, 40);
+    ctx.font = 'bold 13px monospace';
+    ctx.fillStyle = isToday ? '#5bff8a' : '#5a6480';
+    ctx.fillText(DAY_NAMES[ev.day], 32, y + 17);
+    ctx.fillStyle = isToday ? '#fff' : '#5a6480';
+    ctx.fillText(ev.name + ' — ' + ev.desc, 110, y + 17);
+    ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace';
+    const bk = ev.id + '_' + (meta.eventDiff || 0);
+    ctx.fillText(isToday ? ('Recorde: ' + ((meta.eventBest || {})[bk] || 0)) : 'Disponível ' + DAY_NAMES[ev.day].toLowerCase(), 110, y + 33);
+    y += 46;
+  }
+  const ev = todayEvent(), dif = meta.eventDiff || 0;
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 13px monospace';
+  ctx.fillText('Dificuldade:', 20, y + 28);
+  let dx = 140;
+  for (let i = 0; i < EVENT_DIFFS.length; i++) {
+    const on = i === dif;
+    ctx.fillStyle = on ? '#4de3ff' : 'rgba(255,255,255,0.08)';
+    ctx.fillRect(dx, y + 10, 118, 30);
+    ctx.fillStyle = on ? '#0b0e1a' : '#9fb0d0'; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(EVENT_DIFFS[i].name + ' ×' + EVENT_DIFFS[i].reward, dx + 59, y + 29);
+    ctx.textAlign = 'left';
+    uiRects.push({ x: dx, y: y + 10, w: 118, h: 30, fn: () => { meta.eventDiff = i; saveMeta(); } });
+    dx += 126;
+  }
+  uiBtn(W - 250, y + 6, 210, 38, '▶ JOGAR "' + ev.name + '"', () => startEvent(EVENTS.indexOf(ev), dif), 'rgba(91,255,138,0.15)');
+}
+
+function drawTabShop(){
+  ensureShop();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 15px monospace';
+  ctx.fillText('LOJA — rotação diária (volta amanhã)', 20, 140);
+  let sx = 20;
+  const cw = Math.min(240, (W - 60) / 3 - 10);
+  for (let i = 0; i < 3; i++) {
+    const p = SHOP_POOL[meta.shop.idxs[i]], cost = shopCost(i), sold = meta.shop.bought[i];
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(sx, 156, cw, 150);
+    ctx.strokeStyle = sold ? '#2a3552' : '#4de3ff'; ctx.lineWidth = 2; ctx.strokeRect(sx, 156, cw, 150);
+    ctx.fillStyle = '#4de3ff'; ctx.font = 'bold 14px monospace';
+    ctx.fillText(p.name, sx + 14, 186);
+    ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace';
+    wrapText(p.desc, sx + 14, 208, cw - 28, 14);
+    ctx.fillStyle = meta.shop.disc[i] > 0 ? '#5bff8a' : '#ffd45b'; ctx.font = 'bold 13px monospace';
+    ctx.fillText(cost + ' moedas' + (meta.shop.disc[i] > 0 ? ' (-' + meta.shop.disc[i] + '%)' : ''), sx + 14, 248);
+    if (sold) {
+      ctx.fillStyle = '#5a6480'; ctx.font = 'bold 13px monospace';
+      ctx.fillText('COMPRADO', sx + 14, 282);
+    } else {
+      uiBtn(sx + 14, 262, cw - 28, 30, 'COMPRAR', () => buyShopItem(i), 'rgba(255,212,91,0.15)', meta.coins < cost);
+    }
+    sx += cw + 12;
+  }
+  ctx.fillStyle = '#5a6480'; ctx.font = '11px monospace';
+  ctx.fillText('Moedas: ' + meta.coins + ' · ofertas renovam a cada dia', 20, H - 30);
 }
 
 function drawTabPlay(){
@@ -1678,6 +1865,7 @@ function drawTabGear(){
 }
 
 loadMeta();
+ensureShop();
 resetRunState();
 requestAnimationFrame(loop);
 </script>

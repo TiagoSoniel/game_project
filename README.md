@@ -43,7 +43,7 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 6.1 Economia persistente | ✅ Moedas, shards e materiais salvos em localStorage; drops da run entram no inventário ao terminar |
 | Menu de meta-progressão | ✅ Abas JOGAR / HERÓIS / EQUIPAMENTOS (equipar, melhorar, fundir, evoluir) |
 
-## Fase 3 (parcial) — Modo Stage / Campanha (GDD §5.1, 5.2, 7.6)
+## Fase 3 (parcial) — Modo Stage, Eventos e Loja (GDD §5.1, 5.2, 5.3, 6.3, 7.6)
 | GDD | Status |
 |---|---|
 | 5.1 Stage Mode: 8 mapas × 5 fases + BOSS final | ✅ Dificuldade escala por mapa (×1,0 a ×3,8) e por fase |
@@ -51,6 +51,8 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 5.1 Sistema de estrelas (1-3★) | ✅ 1★ completar · 2★ HP ≥ 50% · 3★ sem tomar dano |
 | 5.1 Drops | ✅ Escalam com mapa/fase; BOSS garante drop ≥ Raro |
 | 5.2 Endless | ⏳ Parcial: modo SOBREVIVÊNCIA disponível (BOSS aos 90s); rankings assíncronos ficam para a Fase 4 |
+| 5.3 Eventos semanais (7 tipos) | ✅ Aba EVENTO: Horda Infinita (seg), Caça ao BOSS (ter, rush de 3 BOSSes), Corrida contra o Tempo (qua), Sem Dano (qui), Sniper (sex, alcance +80%), Caos (sáb, inimigos aleatórios), Recompensa Dupla (dom) — 4 dificuldades (Fácil a Nightmare, recompensa ×1,0 a ×3,5), marcos com bônus de moedas e recorde local por evento/dificuldade |
+| 6.3 Loja in-game | ✅ Aba LOJA: rotação diária determinística de 3 ofertas com desconto (materiais, shards, equipamentos garantidos), compra única por dia, renovada automaticamente |
 | 7.6 Curva de dificuldade | ✅ Primeiro mapa = tutorial estendido; inimigos novos aparecem conforme tempo×dificuldade |
 
 ## Balanceamento (GDD §7.6)
@@ -68,13 +70,16 @@ node tests/run.js
 Bateria headless (sem dependências): monta um bundle temporário com stubs de DOM + RNG determinístico
 (LCG, seed fixa) + código do jogo + asserções, e roda tudo com `node`.
 
-22 testes em 5 grupos:
+29 testes em 6 grupos:
 - **Itens**: arma inicial, raridade→dano, custo de upgrade, nível máx 10×raridade, fusão, evolução
 - **Heróis**: escala de HP/dano, mecânica do Assassino (pós-esquiva), superaquecimento do Atirador
 - **Level up**: 3 escolhas, limite de 6 slots, cartas de fallback quando tudo está no máximo
 - **Campanha**: desbloqueio de fases/mapas, estrelas, BOSS libera mapa, BOSS escala com dificuldade
 - **Economia + balanceamento**: persistência fim de run, upgrades KPI, inventário, e simulações
   `simStage()` (dt = 1/60) que validam a curva de dificuldade e o TTK do BOSS com build de meio de jogo
+- **Eventos + Loja**: cobertura dos 7 dias, rotação diária e compra única da loja,
+  simulações `simEvent()` (boss rush de 3 BOSSes, falha no Sem Dano, drops dobrados,
+  recompensa escalando com dificuldade, inimigos mais fortes no Nightmare)
 
 ## Fora do escopo desta fase
 Eventos semanais, loja, refino de atributos, conjuntos (sets), tutorial, rankings online —

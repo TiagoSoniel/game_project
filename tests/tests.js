@@ -209,4 +209,95 @@ test('BOSS do mapa 1 cai em < 90s com build de meio de jogo', () => {
   assert.ok(bossKilled, 'BOSS derrotado com build intermediária (em ' + t.toFixed(1) + 's)');
 });
 
+console.log('— Eventos semanais + Loja (GDD 5.3 / 6.3) —');
+function simEvent(ei, di, seconds, opts) {
+  opts = opts || {};
+  reseed(opts.seed || 1234);
+  startEvent(ei, di);
+  const dt = 1 / 60;
+  let t = 0;
+  while (t < seconds && (game.state === 'playing' || game.state === 'levelup')) {
+    if (game.state === 'levelup') chooseSkill(0);
+    if (game.state !== 'playing') break;
+    if (opts.dodge) {
+      const tgt = findTarget();
+      if (tgt && Math.hypot(tgt.x - player.x, tgt.y - player.y) < 70 && player.dodgeCd <= 0) tryDodge();
+    }
+    update(dt);
+    t += dt;
+  }
+  return { state: game.state, coins: game.coins, coinsTotal: game.coins + coins.reduce((a, c) => a + c.val, 0), kills: game.kills, time: game.time, bosses: game.bossesKilled || 0, prog: game.eventProg || 0 };
+}
+test('eventos cobrem os 7 dias da semana, um por dia', () => {
+  assert.strictEqual(EVENTS.length, 7);
+  assert.deepStrictEqual(EVENTS.map(e => e.day).sort(), [0, 1, 2, 3, 4, 5, 6]);
+  for (let d = 0; d < 7; d++) assert.ok(todayEvent(d), 'existe evento para o dia ' + d);
+});
+test('loja: 3 itens por dia, rotação determinística e compra única', () => {
+  meta.coins = 5000; meta.inv = [];
+  ensureShop('2030-01-01');
+  const s1 = meta.shop.idxs.join(',');
+  ensureShop('2030-01-01');
+  assert.strictEqual(meta.shop.idxs.join(','), s1, 'mesmo dia → mesma oferta');
+  assert.strictEqual(meta.shop.idxs.length, 3);
+  ensureShop('2030-01-02');
+  assert.notStrictEqual(meta.shop.idxs.join(','), s1, 'novo dia → nova oferta');
+  assert.deepStrictEqual(meta.shop.bought, [false, false, false]);
+  const cost = shopCost(0);
+  meta.coins = cost + 100;
+  assert.ok(buyShopItem(0), 'compra com moedas suficientes');
+  assert.strictEqual(meta.coins, 100, 'moedas deduzidas');
+  assert.ok(meta.shop.bought[0], 'item marcado como comprado');
+  assert.ok(!buyShopItem(0), 'não deixa comprar 2×');
+  assert.strictEqual(meta.coins, 100);
+  meta.coins = 10;
+  assert.ok(!buyShopItem(1), 'sem moedas → sem compra');
+});
+test('Caça ao BOSS: encadeia 3 BOSSes e conclui com vitória', () => {
+  meta.eq.weapon.rar = 2; meta.eq.weapon.lvl = 15;
+  owned = { atkspd: 3, pierce: 2, blast: 2 };
+  recalcStats();
+  const r = simEvent(EVENTS.findIndex(e => e.id === 'bossrush'), 0, 240, { dodge: true, seed: 99 });
+  assert.strictEqual(r.bosses, 3, '3 BOSSes derrotados (feitos: ' + r.bosses + ' em ' + r.time.toFixed(0) + 's)');
+  assert.strictEqual(r.state, 'victory');
+});
+test('Sem Dano: tomar dano falha o evento', () => {
+  reseed(7);
+  startEvent(EVENTS.findIndex(e => e.id === 'nodmg'), 0);
+  spawnEnemyAt('grunt', player.x + 24, player.y);
+  let t = 0;
+  while (game.state === 'playing' && t < 10) { update(1 / 60); t += 1 / 60; }
+  assert.strictEqual(game.state, 'gameover', 'dano de contato encerra o evento');
+  assert.ok(game.time < 10, 'falhou antes da meta');
+});
+test('Recompensa Dupla: rendimento maior que evento normal no mesmo tempo', () => {
+  const a = simEvent(EVENTS.findIndex(e => e.id === 'dupla'), 0, 30, { seed: 300 });
+  const b = simEvent(EVENTS.findIndex(e => e.id === 'horda'), 0, 30, { seed: 300 });
+  assert.ok(a.coinsTotal > b.coinsTotal, 'dupla (' + a.coinsTotal + ' em ' + a.kills + ' abates) > normal (' + b.coinsTotal + ' em ' + b.kills + ')');
+});
+test('recompensas do evento escalam com a dificuldade e pagam marcos', () => {
+  startEvent(EVENTS.findIndex(e => e.id === 'horda'), 0);
+  game.time = 120; endRun(true);
+  const c0 = game.coins, ms0 = game.eventMs;
+  startEvent(EVENTS.findIndex(e => e.id === 'horda'), 3);
+  game.time = 120; endRun(true);
+  const c3 = game.coins, ms3 = game.eventMs;
+  assert.ok(c3 > c0, 'Nightmare (' + c3 + ') > Fácil (' + c0 + ')');
+  assert.strictEqual(ms0, 2, '2 marcos atingidos com progresso 100%');
+  assert.strictEqual(ms3, 2);
+});
+test('dificuldade do evento escala os inimigos e a meta conclui a run', () => {
+  startEvent(EVENTS.findIndex(e => e.id === 'horda'), 0);
+  spawnEnemyAt('grunt', 400, 300);
+  const hp0 = enemies[0].hp;
+  startEvent(EVENTS.findIndex(e => e.id === 'horda'), 3);
+  spawnEnemyAt('grunt', 400, 300);
+  assert.ok(enemies[0].hp > hp0, 'Nightmare HP ' + enemies[0].hp.toFixed(1) + ' > Fácil HP ' + hp0.toFixed(1));
+  reseed(5);
+  startEvent(EVENTS.findIndex(e => e.id === 'dupla'), 0);
+  game.time = 89.9;
+  update(0.2);
+  assert.strictEqual(game.state, 'victory', 'atingir a meta de tempo conclui o evento');
+});
+
 console.log('\n' + passed + ' testes passaram.');
