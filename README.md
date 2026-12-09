@@ -62,6 +62,17 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 7.2 Conquistas | ✅ Aba CONQUISTAS: 10 metas de longo prazo (abates, BOSSes, combo x50, estrelas, moedas, arsenal) com recompensas (moedas, shards, Mat.Evo); desbloqueio automático no fim da run e no boot; destaque na tela de resultados |
 | 7.6 Curva de dificuldade | ✅ Primeiro mapa = tutorial estendido; inimigos novos aparecem conforme tempo×dificuldade |
 
+## Visual side-scroller (GDD §5.1 / §8.1)
+O jogo foi convertido de arena vertical para **platformer lateral** (referência cartoon):
+- **Câmera e mundo**: mundo horizontal (`worldW` ≈ 1,8× a tela) com câmera que segue o herói; cenário desenhado em camadas de parallax
+- **Física de plataforma**: gravidade, pulo (W/↑ ou botão touch), fast-fall (S/↓) e plataformas flutuantes one-way geradas por estágio (posição varia entre estágios; o cenário se mantém)
+- **8 cenários temáticos** (um por mapa): Cidade ao pôr do sol, Dunas, Gelo, Pântano, Caverna, Lava, Céu e Núcleo — cada um com céu, sol/luar, silhuetas de parallax e decoração próprios; apenas plataformas e paredes mudam entre estágios da mesma fase
+- **3 monstros comuns por fase** com nomes e cores temáticos (ex.: Slime Verde/Morcego Roxo/Esporo Saltante na Cidade; Escorpião/Cacto Atirador/Abutre nas Dunas), distribuídos entre os estágios; tipos terrestres, atiradores e voadores com IA lateral
+- **Mini-BOSS no estágio 3** de cada fase (elite reforçado com drop garantido ≥ Incomum) e **BOSS no estágio final**; o BOSS luta no chão com slam telegrafado (pule para esquivar) e investida horizontal
+- **2 personagens iniciais grátis**: BRUTUS (masculino, Tanque) e SOMBRA (feminina, Assassina), desenhados com figuras animadas (pernas, cabelo, headband) e paletas próprias
+- **Design desenhado para armas e equipamentos**: ícones próprios por tipo de arma (pistola, arco, rifle, besta, plasma + RAILGUN evoluída), peitoral de armadura e anéis de acessório, exibidos nos slots, inventário e cartas
+- Drops (moedas/gemas) caem com gravidade e quicam no chão; esquiva mantém janela de invencibilidade sem mover o herói sozinha
+
 ## Balanceamento (GDD §7.6)
 - BOSS escala com o mapa/fase (HP × `stageDiff`) e com BOSSes derrotados no modo Sobrevivência (+60% por abate)
 - Ataques do BOSS telegrafados e justos: rajada radial (dano 8, projéteis 200 px/s), investida (15), impacto em área (18)
@@ -77,7 +88,7 @@ node tests/run.js
 Bateria headless (sem dependências): monta um bundle temporário com stubs de DOM + RNG determinístico
 (LCG, seed fixa) + código do jogo + asserções, e roda tudo com `node`.
 
-51 testes em 12 grupos:
+57 testes em 13 grupos:
 - **Itens**: arma inicial, raridade→dano, custo de upgrade, nível máx 10×raridade, fusão, evolução
 - **Heróis**: escala de HP/dano, mecânica do Assassino (pós-esquiva), superaquecimento do Atirador
 - **Level up**: 3 escolhas, limite de 6 slots, cartas de fallback quando tudo está no máximo
@@ -101,6 +112,10 @@ Bateria headless (sem dependências): monta um bundle temporário com stubs de D
 - **Acessibilidade**: persistência das configurações (com teclas padrão mescladas),
   screen shake reduzido em 80%, flash de dano respeitando a opção on/off e
   remapeamento de teclas alterando o movimento em tempo real
+- **Side-scroller visual**: 8 temas com paletas distintas, 3 tipos de monstros comuns
+  por fase (usados pelo spawner), mini-BOSS no estágio 3 aos 15s com drop garantido,
+  física de plataforma (pulo, queda e pouso) e os 2 personagens iniciais grátis
+  (masculino e feminino) desbloqueados por padrão
 
 ## Fora do escopo desta fase
 Refino de atributos, rankings online (servidor) e coop —

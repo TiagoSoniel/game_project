@@ -604,21 +604,87 @@ test('flash de dano na tela respeita a opção de acessibilidade', () => {
 test('remapeamento de teclas muda o movimento', () => {
   reseed(73);
   startStage(1, 0);
-  const y0 = player.y;
-  keys.KeyW = true;
+  const x0 = player.x;
+  keys.KeyA = true;
   update(1 / 60);
-  assert.ok(player.y < y0, 'W move para cima por padrão');
-  keys.KeyW = false;
-  settings.keys.up = 'KeyI';
-  const y1 = player.y;
+  assert.ok(player.x < x0, 'A move para a esquerda por padrão');
+  keys.KeyA = false;
+  settings.keys.left = 'KeyJ';
+  const x1 = player.x;
   update(1 / 60);
-  assert.ok(Math.abs(player.y - y1) < 0.5, 'W para de mover após remapear');
-  keys.KeyI = true;
-  const y2 = player.y;
+  assert.strictEqual(player.x, x1, 'A para de mover após remapear');
+  keys.KeyJ = true;
+  const x2 = player.x;
   update(1 / 60);
-  assert.ok(player.y < y2, 'nova tecla move o herói');
-  keys.KeyI = false;
-  settings.keys.up = 'KeyW';
+  assert.ok(player.x < x2, 'nova tecla move o herói');
+  keys.KeyJ = false;
+  settings.keys.left = 'KeyA';
+});
+
+console.log('\n— Side-scroller visual (GDD 5.1 / 8.1) —');
+test('cenários: 8 temas com paletas distintas', () => {
+  assert.strictEqual(MAP_THEMES.length, MAPS.length);
+  const skies = new Set(MAP_THEMES.map(t => t.sky[0] + t.sky[1]));
+  assert.strictEqual(skies.size, MAP_THEMES.length, 'céus distintos por mapa');
+  for (const t of MAP_THEMES) assert.ok(t.sun && t.far && t.mid && t.ground[0] && t.plat[0] && t.decor);
+});
+test('cada fase tem 3 tipos de monstros comuns distintos', () => {
+  for (let m = 1; m <= 8; m++) {
+    const roster = MAP_ENEMIES[m];
+    assert.strictEqual(roster.length, 3, 'mapa ' + m + ' tem 3 tipos');
+    assert.strictEqual(new Set(roster.map(r => r.base)).size, 3, 'tipos distintos no mapa ' + m);
+    assert.strictEqual(new Set(roster.map(r => r.color)).size, 3, 'cores distintas no mapa ' + m);
+    for (const r of roster) assert.ok(ENEMY_DEFS[r.base] && ENEMY_DEFS[r.base].kind !== 'exploder', 'monstro comum válido');
+  }
+});
+test('spawner usa os 3 tipos do mapa atual', () => {
+  meta.prog = { unlocked: { 3: 6 }, stars: {} };
+  const bases = new Set(MAP_ENEMIES[3].map(r => r.base));
+  for (let i = 0; i < 60; i++) assert.ok(bases.has(randomEnemyType()), 'tipo do roster do mapa 3');
+});
+test('mini-BOSS aparece no meio da fase (estágio 3) e dropa recompensa', () => {
+  reseed(41);
+  startStage(2, 2);
+  assert.strictEqual(game.plats.length >= 3, true, 'plataformas geradas');
+  update(1 / 60);
+  assert.ok(!enemies.some(e => e.isMini), 'mini-BOSS não nasce no início');
+  game.time = 15.2;
+  update(1 / 60);
+  const mini = enemies.find(e => e.isMini);
+  assert.ok(mini, 'mini-BOSS spawnado aos 15s');
+  assert.ok(mini.elite && mini.hp > 300, 'mini-BOSS é elite reforçado');
+  mini.hp = 1;
+  damageEnemy(mini, 50, { noStatus: true });
+  assert.ok(mini.dead, 'mini-BOSS morre com dano letal');
+  const eq = pickups.filter(p => p.type === 'equip');
+  assert.ok(eq.length >= 1, 'drop garantido do mini-BOSS (pickup de equipamento)');
+  pickUpEquip(eq[0]);
+  assert.strictEqual(game.runDrops.length, 1, 'coleta do drop entra no inventário da run');
+});
+test('física de plataforma: pulo, queda e pouso em plataforma', () => {
+  reseed(43);
+  startStage(1, 0);
+  assert.strictEqual(player.onGround, true);
+  assert.ok(game.plats.length >= 3, 'plataformas no estágio');
+  doJump();
+  assert.strictEqual(player.onGround, false, 'no ar após pular');
+  assert.ok(player.vy < 0, 'velocidade de pulo para cima');
+  let guard = 0;
+  while (!player.onGround && guard++ < 300) update(1 / 60);
+  assert.strictEqual(player.onGround, true, 'pousa de volta no chão');
+  assert.ok(Math.abs(player.y - (groundY() - 14)) < 0.01, 'de pé no chão');
+  keys[settings.keys.right] = true;
+  const x0 = player.x;
+  update(1 / 60);
+  keys[settings.keys.right] = false;
+  assert.ok(player.x > x0, 'movimento horizontal funciona');
+});
+test('2 personagens iniciais: masculino e feminino grátis', () => {
+  assert.strictEqual(HEROES.brutus.cost, 0);
+  assert.strictEqual(HEROES.sombra.cost, 0);
+  assert.strictEqual(HEROES.brutus.g, 'm');
+  assert.strictEqual(HEROES.sombra.g, 'f');
+  assert.ok(meta.heroes.brutus.unlocked && meta.heroes.sombra.unlocked, 'desbloqueados por padrão');
 });
 
 console.log('\n' + passed + ' testes passaram.');
