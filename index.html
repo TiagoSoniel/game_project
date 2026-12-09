@@ -162,6 +162,25 @@ const HEROES = {
     trait3: '3★: +3 de capacidade de calor', trait5: '5★: +15% de dano' },
 };
 
+// ---------------------------------------------------- /Modes · Stage ------
+// Campanha: 8 mapas × 5 fases + BOSS final; estrelas e desbloqueio progressivo
+const MAPS = [
+  { name: 'Planície Verde',      diff: 1.0 },
+  { name: 'Deserto Escaldante',  diff: 1.25 },
+  { name: 'Ruínas Gélidas',      diff: 1.55 },
+  { name: 'Pântano Tóxico',      diff: 1.9 },
+  { name: 'Cavernas Profundas',  diff: 2.3 },
+  { name: 'Cidadela em Chamas',  diff: 2.75 },
+  { name: 'Céu Partido',         diff: 3.25 },
+  { name: 'Núcleo Corrompido',   diff: 3.8 },
+];
+const STAGES_PER_MAP = 6; // 5 fases + 1 BOSS
+function stageKey(m, i){ return 'm' + m + 's' + i; }
+function stageGoal(i){ return 40 + i * 10; }
+function stageDiff(m, i){ return MAPS[m - 1].diff * (1 + 0.12 * i); }
+function mapUnlocked(m){ return m === 1 || meta.prog.stars[stageKey(m - 1, STAGES_PER_MAP - 1)] > 0; }
+function stageUnlocked(m, i){ return mapUnlocked(m) && i < (meta.prog.unlocked[m] || 1); }
+
 let idSeq = 1;
 function newId(){ return idSeq++; }
 function pickRarity(){
@@ -204,6 +223,7 @@ function heroDmgMul(){ return (1 + 0.04 * (hero().level - 1)) * (1 + 0.08 * hero
 let meta = null;
 function defaultMeta(){
   const m = { coins: 100, shards: 0, evoMat: 0, bossKills: 0,
+    prog: { unlocked: { 1: 1 }, stars: {} }, tabMap: 1,
     selHero: 'brutus', tab: 'play', selItem: null,
     heroes: { brutus: { unlocked: true, level: 1, xp: 0, stars: 0 },
               sombra: { unlocked: false, level: 1, xp: 0, stars: 0 },
@@ -214,7 +234,15 @@ function defaultMeta(){
 }
 function saveMeta(){ try { localStorage.setItem('autostrike_meta2', JSON.stringify(meta)); } catch (e) {} }
 function loadMeta(){
-  try { const s = localStorage.getItem('autostrike_meta2'); if (s) { meta = JSON.parse(s); return; } } catch (e) {}
+  try {
+    const s = localStorage.getItem('autostrike_meta2');
+    if (s) {
+      meta = JSON.parse(s);
+      if (!meta.prog) meta.prog = { unlocked: { 1: 1 }, stars: {} };
+      if (!meta.tabMap) meta.tabMap = 1;
+      return;
+    }
+  } catch (e) {}
   meta = defaultMeta(); saveMeta();
 }
 
@@ -254,7 +282,8 @@ function resetRunState(){
   game = { state: 'menu', time: 0, kills: 0, coins: 0, score: 0, level: 1, xp: 0, xpNext: 8,
     shake: 0, hitstop: 0, combo: 0, comboTimer: 0, comboBuff: 0, nextMilestone: 0,
     eventTimer: 25, spawnTimer: 1, bossSpawned: false, boss: null, bossDefeated: 0,
-    choices: [], msg: null, msgT: 0, runDrops: [], shardsGained: 0, heroXpGain: 0, leveledUp: false };
+    choices: [], msg: null, msgT: 0, runDrops: [], shardsGained: 0, heroXpGain: 0, leveledUp: false,
+    mode: 'survival', stageMap: 1, stageIdx: 0, goalTime: 0, damageTaken: false, starsEarned: 0 };
   player = { x: W / 2, y: H / 2, r: 14, hp: 100, maxhp: 100, shield: 0, maxshield: 0, shieldDelay: 0,
     speed: 230, dirx: 0, diry: 1, dodgeT: 0, dodgeCd: 0, maxDodge: 1, iframe: 0, fireTimer: 0,
     heat: 0, heatMax: 10, lockT: 0, actCd: 0, assassinNext: false, cureCount: 0, shieldLowUsed: false,
@@ -537,6 +566,7 @@ function checkComboMilestone(){
 function hurtPlayer(dmg, opts){
   if (player.iframe > 0 || player.dodgeT > 0 || game.state !== 'playing') return;
   opts = opts || {};
+  game.damageTaken = true;
   let d = dmg * player.stats.armor;
   if (opts.isProj) d *= (1 - (player.stats.projArmor || 0));
   const acc = meta.eq.acc;
@@ -643,8 +673,9 @@ function activeSynergies(){
 // ------------------------------------------------------- /Run · Stages -----
 function spawnEnemyAt(type, x, y){
   const d = ENEMY_DEFS[type];
-  const hpMul = 1 + game.time / 60 * 0.4 + game.bossDefeated * 0.5;
-  const dmgMul2 = 1 + game.time / 90 * 0.25;
+  const stageMul = game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : 1;
+  const hpMul = (1 + game.time / 60 * 0.4 + game.bossDefeated * 0.5) * stageMul;
+  const dmgMul2 = (1 + game.time / 90 * 0.25) * (game.mode === 'stage' ? 1 + (stageDiff(game.stageMap, game.stageIdx) - 1) * 0.4 : 1);
   enemies.push({
     type, x, y, r: d.r, hp: d.hp * hpMul, maxhp: d.hp * hpMul, spd: d.spd,
     dmg: d.dmg * dmgMul2, color: d.color, xp: d.xp, frozen: 0, poison: null, flash: 0,
@@ -663,7 +694,7 @@ function spawnEnemy(type){
 }
 
 function randomEnemyType(){
-  const t = game.time;
+  const t = game.time * (game.mode === 'stage' ? stageDiff(game.stageMap, game.stageIdx) : 1);
   const pool = ['grunt'];
   if (t > 20) pool.push('shooter', 'grunt');
   if (t > 45) pool.push('flyer');
@@ -852,14 +883,21 @@ function update(dt){
   // Spawner com dificuldade escalando pelo tempo
   game.spawnTimer -= dt;
   if (game.spawnTimer <= 0) {
-    const rate = clamp(1.9 - game.time / 90, 0.55, 1.9);
+    const stageSpd = game.mode === 'stage' ? 1 + 0.12 * game.stageIdx + 0.15 * (game.stageMap - 1) : 1;
+    const rate = clamp((1.9 - game.time / 90) / stageSpd, 0.4, 1.9);
     game.spawnTimer = rate;
-    const n = 1 + Math.floor(game.time / 75);
+    const n = 1 + Math.floor(game.time / 75) + Math.floor((game.mode === 'stage' ? game.stageMap - 1 : 0) / 2);
     for (let i = 0; i < n; i++) spawnEnemy(randomEnemyType());
   }
 
-  if (!game.bossSpawned && game.time >= 90) spawnBoss();
+  if (game.mode === 'survival' && !game.bossSpawned && game.time >= 90) spawnBoss();
   if (game.boss && !game.boss.dead) bossAI(game.boss, dt);
+
+  // Stage Mode: vitória ao sobreviver o tempo da fase
+  if (game.mode === 'stage' && game.stageIdx < STAGES_PER_MAP - 1 && game.time >= game.goalTime) {
+    game.msg = 'FASE CONCLUÍDA!'; game.msgT = 2;
+    endRun(true);
+  }
 
   // Inimigos
   for (const e of enemies) {
@@ -995,6 +1033,7 @@ function update(dt){
     game.msg = 'BOSS DERROTADO! +200'; game.msgT = 3;
     for (let i = 0; i < 10; i++) pickups.push({ x: game.boss.x + rand(-60, 60), y: game.boss.y + rand(-60, 60), type: 'chest', t: 60 });
     for (let i = 0; i < 3; i++) dropEquipment(game.boss.x + rand(-40, 40), game.boss.y + rand(-40, 40), Math.min(4, 2 + irand(0, 2)));
+    if (game.mode === 'stage') dropEquipment(game.boss.x, game.boss.y, 2 + irand(0, 2));
     game.boss = null;
     game.bossSpawned = false;
     game.eventTimer = 45;
@@ -1004,6 +1043,20 @@ function update(dt){
 
 function endRun(victory){
   game.state = victory ? 'victory' : 'gameover';
+  if (game.mode === 'stage' && victory) {
+    let stars = 1;
+    if (player.hp >= player.maxhp * 0.5) stars++;
+    if (!game.damageTaken) stars++;
+    game.starsEarned = stars;
+    const k = stageKey(game.stageMap, game.stageIdx);
+    meta.prog.stars[k] = Math.max(meta.prog.stars[k] || 0, stars);
+    const unlocked = meta.prog.unlocked[game.stageMap] || 1;
+    if (game.stageIdx + 2 > unlocked && game.stageIdx + 1 <= STAGES_PER_MAP - 1)
+      meta.prog.unlocked[game.stageMap] = Math.min(game.stageIdx + 2, STAGES_PER_MAP);
+    else if (game.stageIdx + 1 >= unlocked) meta.prog.unlocked[game.stageMap] = Math.min(unlocked, STAGES_PER_MAP);
+    meta.coins += 30 * game.stageMap + 15 * game.stageIdx;
+    game.score += 50 * game.stageMap + 25 * game.stageIdx;
+  }
   if (game.score > best.score) {
     best = { score: game.score, kills: game.kills, time: Math.round(game.time) };
     try { localStorage.setItem('autostrike_best', JSON.stringify(best)); } catch (e) {}
@@ -1030,6 +1083,24 @@ function startRun(){
   resetRunState();
   game.state = 'playing';
   game.msg = heroDef().name + ' — SOBREVIVA!'; game.msgT = 2;
+}
+
+function startStage(m, i){
+  audioInit();
+  if (AC && AC.state === 'suspended') AC.resume();
+  resetRunState();
+  game.mode = 'stage';
+  game.stageMap = m;
+  game.stageIdx = i;
+  game.state = 'playing';
+  if (i === STAGES_PER_MAP - 1) {
+    spawnBoss();
+    game.msg = MAPS[m - 1].name + ' — BOSS FINAL!';
+  } else {
+    game.goalTime = stageGoal(i);
+    game.msg = MAPS[m - 1].name + ' — Fase ' + (i + 1) + ': sobreviva ' + game.goalTime + 's';
+  }
+  game.msgT = 3;
 }
 
 // ---------------------------------------------------------------- /UI -----
@@ -1329,6 +1400,14 @@ function drawResults(){
     'Moedas ganhas: +' + game.coins + '  ·  Shards: +' + game.shardsGained,
     'XP do herói: +' + game.heroXpGain + (game.leveledUp ? '  ·  LEVEL UP! Agora Nv.' + hero().level : ''),
   ];
+  if (game.mode === 'stage' && victory) {
+    ctx.fillStyle = '#ffd45b';
+    const label = MAPS[game.stageMap - 1].name + ' — Fase ' + (game.stageIdx + 1) + (game.stageIdx === STAGES_PER_MAP - 1 ? ' (BOSS)' : '');
+    ctx.font = 'bold 17px monospace';
+    ctx.fillText(label + '   ' + '★'.repeat(game.starsEarned) + '☆'.repeat(3 - game.starsEarned), W / 2, H / 2 - 118);
+    ctx.fillStyle = '#9fb0d0'; ctx.font = '12px monospace';
+    ctx.fillText('1★ completar · 2★ HP ≥ 50% · 3★ sem tomar dano', W / 2, H / 2 - 98);
+  }
   let y = H / 2 - 60;
   for (const r of rows) { ctx.fillText(r, W / 2, y); y += 26; }
   if (game.runDrops.length) {
@@ -1376,7 +1455,7 @@ function drawMetaMenu(){
   ctx.textAlign = 'left';
 
   // Abas
-  const tabs = [['play', 'JOGAR'], ['heroes', 'HERÓIS'], ['gear', 'EQUIPAMENTOS']];
+  const tabs = [['play', 'JOGAR'], ['stage', 'STAGE'], ['heroes', 'HERÓIS'], ['gear', 'EQUIPAMENTOS']];
   let tx = 20;
   for (const [id, label] of tabs) {
     const active = meta.tab === id;
@@ -1391,6 +1470,7 @@ function drawMetaMenu(){
   ctx.textAlign = 'left';
 
   if (meta.tab === 'play') drawTabPlay();
+  else if (meta.tab === 'stage') drawTabStage();
   else if (meta.tab === 'heroes') drawTabHeroes();
   else drawTabGear();
 }
@@ -1418,6 +1498,57 @@ function drawHeroCard(x, y, w, h, hid, selected){
   ctx.fillStyle = '#5bff8a'; ctx.fillRect(x + 14, y + h - 52, (w - 28) * clamp(h0.xp / (h0.level * 60), 0, 1), 6);
 }
 
+function drawTabStage(){
+  // Seletor de mapas
+  const mw = Math.min(96, (W - 40) / 8 - 6);
+  let mx = 20;
+  for (let m = 1; m <= MAPS.length; m++) {
+    const unlocked = mapUnlocked(m);
+    const active = meta.tabMap === m;
+    ctx.fillStyle = !unlocked ? 'rgba(255,255,255,0.03)' : active ? '#4de3ff' : 'rgba(255,255,255,0.08)';
+    ctx.fillRect(mx, 116, mw, 46);
+    ctx.strokeStyle = active ? '#4de3ff' : '#2a3552'; ctx.lineWidth = 2; ctx.strokeRect(mx, 116, mw, 46);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = !unlocked ? '#5a6480' : active ? '#0b0e1a' : '#fff';
+    ctx.font = 'bold 15px monospace';
+    ctx.fillText(unlocked ? m : '🔒', mx + mw / 2, 136);
+    ctx.font = '9px monospace';
+    ctx.fillText(unlocked ? MAPS[m - 1].name.split(' ')[0].slice(0, 9) : 'Bloqueado', mx + mw / 2, 152);
+    ctx.textAlign = 'left';
+    if (unlocked) uiRects.push({ x: mx, y: 116, w: mw, h: 46, fn: () => { meta.tabMap = m; saveMeta(); } });
+    mx += mw + 6;
+  }
+  const m = meta.tabMap;
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 17px monospace';
+  ctx.fillText(MAPS[m - 1].name + '  (dificuldade ×' + MAPS[m - 1].diff + ')', 20, 190);
+  // Fases do mapa
+  const bw = Math.min(170, (W - 60) / 3 - 10), bh = 88;
+  for (let i = 0; i < STAGES_PER_MAP; i++) {
+    const bx = 20 + (i % 3) * (bw + 12), by = 210 + Math.floor(i / 3) * (bh + 12);
+    const unlocked = stageUnlocked(m, i);
+    const stars = meta.prog.stars[stageKey(m, i)] || 0;
+    const isBoss = i === STAGES_PER_MAP - 1;
+    ctx.fillStyle = !unlocked ? 'rgba(255,255,255,0.03)' : stars > 0 ? 'rgba(91,255,138,0.10)' : 'rgba(255,255,255,0.06)';
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = unlocked && meta.selItem === 'st' + m + 's' + i ? '#4de3ff' : '#2a3552';
+    ctx.lineWidth = 2; ctx.strokeRect(bx, by, bw, bh);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = isBoss ? '#ff3fa4' : unlocked ? '#fff' : '#5a6480';
+    ctx.font = 'bold 14px monospace';
+    ctx.fillText(isBoss ? 'BOSS FINAL' : 'Fase ' + (i + 1), bx + 14, by + 26);
+    ctx.font = '11px monospace';
+    ctx.fillStyle = '#9fb0d0';
+    ctx.fillText(unlocked ? (isBoss ? 'Derrote o BOSS' : 'Sobreviva ' + stageGoal(i) + 's') : 'Complete a fase anterior', bx + 14, by + 46);
+    ctx.fillStyle = '#ffd45b'; ctx.font = 'bold 13px monospace';
+    ctx.fillText('★'.repeat(stars) + '☆'.repeat(3 - stars), bx + 14, by + 70);
+    if (unlocked) uiRects.push({ x: bx, y: by, w: bw, h: bh, fn: () => startStage(m, i) });
+  }
+  const totalStars = Object.values(meta.prog.stars).reduce((a, b) => a + b, 0);
+  ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
+  ctx.fillText('Estrelas: ' + totalStars + '/' + (MAPS.length * STAGES_PER_MAP * 3) + ' · Derrote o BOSS de um mapa para desbloquear o próximo', W / 2, H - 24);
+  ctx.textAlign = 'left';
+}
+
 function drawTabPlay(){
   const hid = meta.selHero;
   drawHeroCard(20, 116, Math.min(400, W * 0.4), 230, hid, true);
@@ -1437,7 +1568,7 @@ function drawTabPlay(){
     sy += 60;
   }
   const bw = 300;
-  uiBtn((W - bw) / 2, H - 110, bw, 56, '▶  JOGAR COM ' + HEROES[hid].name, startRun, 'rgba(91,255,138,0.15)');
+  uiBtn((W - bw) / 2, H - 110, bw, 56, '▶  SOBREVIVÊNCIA COM ' + HEROES[hid].name, startRun, 'rgba(91,255,138,0.15)');
   ctx.fillStyle = '#5a6480'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
   ctx.fillText('Moedas, shards, XP e equipamentos dropados na run são salvos ao terminar.', W / 2, H - 30);
   ctx.textAlign = 'left';

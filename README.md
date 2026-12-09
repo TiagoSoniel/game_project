@@ -43,14 +43,25 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 6.1 Economia persistente | ✅ Moedas, shards e materiais salvos em localStorage; drops da run entram no inventário ao terminar |
 | Menu de meta-progressão | ✅ Abas JOGAR / HERÓIS / EQUIPAMENTOS (equipar, melhorar, fundir, evoluir) |
 
+## Fase 3 (parcial) — Modo Stage / Campanha (GDD §5.1, 5.2, 7.6)
+| GDD | Status |
+|---|---|
+| 5.1 Stage Mode: 8 mapas × 5 fases + BOSS final | ✅ Dificuldade escala por mapa (×1,0 a ×3,8) e por fase |
+| 5.1 Desbloqueio progressivo | ✅ Fase seguinte libera ao completar a atual; mapa seguinte libera ao derrotar o BOSS anterior |
+| 5.1 Sistema de estrelas (1-3★) | ✅ 1★ completar · 2★ HP ≥ 50% · 3★ sem tomar dano |
+| 5.1 Drops | ✅ Escalam com mapa/fase; BOSS garante drop ≥ Raro |
+| 5.2 Endless | ⏳ Parcial: modo SOBREVIVÊNCIA disponível (BOSS aos 90s); rankings assíncronos ficam para a Fase 4 |
+| 7.6 Curva de dificuldade | ✅ Primeiro mapa = tutorial estendido; inimigos novos aparecem conforme tempo×dificuldade |
+
 ## Fora do escopo desta fase
-Modos Stage/Endless/Eventos, loja, refino de atributos, conjuntos (sets), tutorial —
-planejados para Fase 3-4 conforme roadmap do GDD.
+Eventos semanais, loja, refino de atributos, conjuntos (sets), tutorial, rankings online —
+planejados para as próximas fases conforme roadmap do GDD.
 
 ## Estrutura do código (espelha a seção 9.2)
 - `/Core`: loop, resize, input (teclado + touch), AudioManager (síntese), estado global
-- `/Progression`: meta persistente (localStorage), heróis, equipamentos (raridade/nível/fusão/evolução), inventário
+- `/Progression`: meta persistente (localStorage), heróis, equipamentos (raridade/nível/fusão/evolução), inventário, progresso da campanha
 - `/Combat`: AutoAimSystem, WeaponSystem, ProjectileSystem (perfuração/ricochete/explosão/veneno/congelamento/raio), DamageSystem (crítico, combo), ComboSystem
 - `/Run`: LevelUpSystem (cartas), SynergySystem, spawner de estágio + eventos aleatórios, BossSystem (fases + telegraphs)
-- `/Data`: SKILLS, HEROES, RARITIES, ENEMY_DEFS, MILESTONES
-- `/UI`: HUD (com calor e habilidade), LevelUpPopup, ResultsScreen, menu de meta-progressão
+- `/Modes`: StageMode (campanha com estrelas/checkpoints), modo Sobrevivência
+- `/Data`: SKILLS, HEROES, RARITIES, MAPS, ENEMY_DEFS, MILESTONES
+- `/UI`: HUD (com calor e habilidade), LevelUpPopup, ResultsScreen, menu de meta-progressão + seletor de mapas/fases
