@@ -380,6 +380,87 @@ ACHIEVEMENTS.forEach(a => {
   a.rewardText = () => Object.entries(a.reward).map(([k, v]) => ({ coins: v + ' moedas', shards: v + ' shards', evoMat: v + ' Mat.Evo' })[k]).join(' + ');
 });
 
+// Diárias e missões (GDD 6.5): recompensa de login com streak, 3 missões diárias
+// com rotação determinística e missão semanal de campanha
+const MISSION_POOL = [
+  { id: 'kills_50',  desc: 'Derrote 50 inimigos',                 goal: 50,  track: 'kills',  mode: 'add', reward: 75 },
+  { id: 'kills_150', desc: 'Derrote 150 inimigos',                goal: 150, track: 'kills',  mode: 'add', reward: 150 },
+  { id: 'coins_100', desc: 'Colete 100 moedas em runs',           goal: 100, track: 'coins',  mode: 'add', reward: 75 },
+  { id: 'boss_1',    desc: 'Derrote 1 BOSS',                      goal: 1,   track: 'boss',   mode: 'add', reward: 120 },
+  { id: 'combo_25',  desc: 'Alcance combo x25 em uma run',        goal: 25,  track: 'combo',  mode: 'max', reward: 100 },
+  { id: 'rooms_5',   desc: 'Alcance a sala 5 no Endless',         goal: 5,   track: 'rooms',  mode: 'max', reward: 120 },
+  { id: 'stage_2',   desc: 'Complete 2 estágios da campanha',     goal: 2,   track: 'stages', mode: 'add', reward: 100 },
+  { id: 'nodmg_1',   desc: 'Complete 1 estágio sem tomar dano',   goal: 1,   track: 'nodmg',  mode: 'add', reward: 150 },
+];
+const WEEKLY = { desc: 'Complete 5 estágios da campanha', goal: 5, reward: '1 arma Épica garantida' };
+function dayIndex(day){ const p = day.split('-').map(Number); return Math.floor(Date.UTC(p[0], p[1] - 1, p[2]) / 86400000); }
+function ensureDaily(day){
+  day = day || todayStr();
+  if (meta.daily && meta.daily.day === day) return;
+  const prev = meta.daily;
+  const h = hashStr('m' + day);
+  const mis = [];
+  let cur = h % MISSION_POOL.length, guard = 0;
+  while (mis.length < 3 && guard++ < 60) {
+    const m = MISSION_POOL[cur];
+    if (!mis.includes(m)) mis.push(m);
+    cur = (cur + 1 + (h % 4)) % MISSION_POOL.length;
+  }
+  meta.daily = {
+    day,
+    streak: prev && prev.day && dayIndex(day) - dayIndex(prev.day) === 1 ? (prev.streak || 0) : 0,
+    loginClaimed: false,
+    missions: mis.map(m => ({ id: m.id, prog: 0, claimed: false })),
+    weekly: { prog: prev && prev.weekly ? (prev.weekly.claimed ? 0 : prev.weekly.prog) : 0, claimed: false },
+  };
+  saveMeta();
+}
+function trackDaily(){
+  const d = meta.daily;
+  if (!d) return;
+  for (const m of d.missions) {
+    const def = MISSION_POOL.find(x => x.id === m.id);
+    if (!def || m.claimed) continue;
+    let v = 0;
+    if (def.track === 'kills') v = game.kills;
+    else if (def.track === 'coins') v = game.coins;
+    else if (def.track === 'boss') v = game.bossDefeated;
+    else if (def.track === 'combo') v = game.maxCombo || 0;
+    else if (def.track === 'rooms') v = game.mode === 'endless' ? game.room : 0;
+    else if (def.track === 'stages') v = game.mode === 'stage' && game.state === 'victory' ? 1 : 0;
+    else if (def.track === 'nodmg') v = game.mode === 'stage' && game.state === 'victory' && !game.damageTaken ? 1 : 0;
+    m.prog = def.mode === 'max' ? Math.max(m.prog, v) : m.prog + v;
+  }
+  if (!d.weekly.claimed && game.mode === 'stage' && game.state === 'victory') d.weekly.prog++;
+}
+function claimLogin(){
+  const d = meta.daily;
+  if (!d || d.loginClaimed) return false;
+  d.streak++;
+  meta.coins += 50 + 25 * Math.min(d.streak, 7);
+  meta.evoMat += 1;
+  d.loginClaimed = true;
+  saveMeta();
+  return true;
+}
+function claimMission(i){
+  const d = meta.daily, m = d && d.missions[i], def = m && MISSION_POOL.find(x => x.id === m.id);
+  if (!m || m.claimed || m.prog < def.goal) return false;
+  m.claimed = true;
+  meta.coins += def.reward;
+  saveMeta();
+  return true;
+}
+function claimWeekly(){
+  const d = meta.daily;
+  if (!d || d.weekly.claimed || d.weekly.prog < WEEKLY.goal) return false;
+  d.weekly.claimed = true;
+  if (meta.inv.length < 30) meta.inv.push(makeItem('weapon', 3));
+  else meta.coins += 300;
+  saveMeta();
+  return true;
+}
+
 // ---------------------------------------------------------------- /Core ----
 let game, player, enemies, bullets, ebullets, gems, coins, particles, texts, pickups, chains;
 let owned = {};
@@ -1256,6 +1337,7 @@ function endRun(victory){
   if (!meta.stats) meta.stats = { runs: 0, bestCombo: 0 };
   meta.stats.runs++;
   meta.stats.bestCombo = Math.max(meta.stats.bestCombo || 0, game.maxCombo || 0);
+  trackDaily();
   checkAchievements();
   game.heroXpGain = game.kills * 2 + Math.floor(game.time / 2);
   const h = hero();
@@ -1945,8 +2027,55 @@ function drawTabShop(){
     }
     sx += cw + 12;
   }
+  // Recompensa diária + missões (GDD 6.5)
+  ensureDaily();
+  const d = meta.daily;
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px monospace';
+  ctx.fillText('DIÁRIO — recompensa do dia (streak ' + d.streak + ' dia' + (d.streak === 1 ? '' : 's') + '): 50 moedas + 25/streak + 1 Mat.Evo', 20, 340);
+  if (d.loginClaimed) {
+    ctx.fillStyle = '#5a6480'; ctx.font = 'bold 13px monospace';
+    ctx.fillText('RESGATADO — volte amanhã', 20, 366);
+  } else {
+    uiBtn(20, 348, 220, 26, 'RESGATAR DIÁRIA', claimLogin, 'rgba(91,255,138,0.15)');
+  }
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px monospace';
+  ctx.fillText('MISSÕES DO DIA', 20, 396);
+  d.missions.forEach((m, i) => {
+    const def = MISSION_POOL.find(x => x.id === m.id);
+    const y = 406 + i * 34;
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(20, y, W - 40, 30);
+    ctx.fillStyle = m.claimed ? '#5a6480' : '#fff'; ctx.font = '12px monospace';
+    ctx.fillText(def.desc, 30, y + 19);
+    const p = clamp(m.prog / def.goal, 0, 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(360, y + 11, 200, 8);
+    ctx.fillStyle = p >= 1 ? '#5bff8a' : '#4de3ff'; ctx.fillRect(360, y + 11, 200 * p, 8);
+    ctx.fillStyle = '#9fb0d0'; ctx.font = '10px monospace';
+    ctx.fillText(Math.min(m.prog, def.goal) + '/' + def.goal, 360, y + 30);
+    if (m.claimed) {
+      ctx.fillStyle = '#5a6480'; ctx.font = 'bold 11px monospace';
+      ctx.fillText('RESGATADO', W - 110, y + 19);
+    } else {
+      uiBtn(W - 130, y + 4, 110, 22, 'RESGATAR ' + def.reward, () => claimMission(i), 'rgba(255,212,91,0.15)', m.prog < def.goal);
+    }
+  });
+  const wy = 406 + 3 * 34 + 8;
+  ctx.fillStyle = '#c05bff'; ctx.font = 'bold 13px monospace';
+  ctx.fillText('SEMANAL:', 30, wy + 19);
+  ctx.fillStyle = '#fff';
+  ctx.fillText(WEEKLY.desc + ' → ' + WEEKLY.reward, 110, wy + 19);
+  const wp = clamp(d.weekly.prog / WEEKLY.goal, 0, 1);
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(430, wy + 11, 130, 8);
+  ctx.fillStyle = '#c05bff'; ctx.fillRect(430, wy + 11, 130 * wp, 8);
+  ctx.fillStyle = '#9fb0d0'; ctx.font = '10px monospace';
+  ctx.fillText(d.weekly.prog + '/' + WEEKLY.goal, 430, wy + 30);
+  if (d.weekly.claimed) {
+    ctx.fillStyle = '#5a6480'; ctx.font = 'bold 11px monospace';
+    ctx.fillText('RESGATADO', W - 110, wy + 19);
+  } else {
+    uiBtn(W - 130, wy + 4, 110, 22, 'RESGATAR', claimWeekly, 'rgba(192,91,255,0.18)', d.weekly.prog < WEEKLY.goal);
+  }
   ctx.fillStyle = '#5a6480'; ctx.font = '11px monospace';
-  ctx.fillText('Moedas: ' + meta.coins + ' · ofertas renovam a cada dia', 20, H - 30);
+  ctx.fillText('Moedas: ' + meta.coins + ' · ofertas renovam a cada dia', 20, H - 12);
 }
 
 function drawTabBook(){
@@ -2141,6 +2270,7 @@ function drawTabGear(){
 
 loadMeta();
 ensureShop();
+ensureDaily();
 resetRunState();
 checkAchievements();
 requestAnimationFrame(loop);

@@ -454,4 +454,62 @@ test('bestiário cobre todos os inimigos e as conquistas têm recompensa', () =>
   assert.ok(ACHIEVEMENTS.every(a => a.rewardText()), 'todas com recompensa descrita');
 });
 
+console.log('— Diárias + Missões (GDD 6.5) —');
+test('diária: recompensa de login com streak e reset por dia pulado', () => {
+  meta.coins = 0; meta.evoMat = 0;
+  ensureDaily('2030-03-01');
+  assert.strictEqual(meta.daily.streak, 0);
+  assert.ok(claimLogin(), 'resgata no dia 1');
+  assert.strictEqual(meta.daily.streak, 1);
+  assert.strictEqual(meta.coins, 75, '50 + 25 × streak 1');
+  assert.strictEqual(meta.evoMat, 1, '+1 Mat.Evo (fragmento)');
+  assert.ok(!claimLogin(), 'uma vez por dia');
+  ensureDaily('2030-03-02');
+  claimLogin();
+  assert.strictEqual(meta.daily.streak, 2, 'streak continua em dia consecutivo');
+  assert.strictEqual(meta.coins, 175, '+100 no 2º dia');
+  ensureDaily('2030-03-05');
+  claimLogin();
+  assert.strictEqual(meta.daily.streak, 1, 'streak zera com dia pulado');
+});
+test('missões diárias: rotação determinística e progresso via endRun', () => {
+  ensureDaily('2030-04-01');
+  const ids1 = meta.daily.missions.map(m => m.id).join(',');
+  ensureDaily('2030-04-01');
+  assert.strictEqual(meta.daily.missions.map(m => m.id).join(','), ids1, 'mesmo dia → mesmas missões');
+  assert.strictEqual(meta.daily.missions.length, 3);
+  meta.daily.missions = [{ id: 'kills_50', prog: 0, claimed: false }];
+  reseed(71);
+  startRun();
+  game.kills = 60; game.coins = 0; game.score = 0;
+  endRun(false);
+  assert.ok(meta.daily.missions[0].prog >= 50, 'progresso de abates registrado (' + meta.daily.missions[0].prog + ')');
+  meta.coins = 0;
+  assert.ok(claimMission(0), 'resgata missão completa');
+  assert.strictEqual(meta.coins, 75);
+  assert.ok(!claimMission(0), 'não resgata 2×');
+  assert.strictEqual(meta.coins, 75);
+});
+test('missão de máximo (combo) e semanal: 5 estágios → arma Épica', () => {
+  ensureDaily('2030-05-01');
+  meta.daily.missions = [{ id: 'combo_25', prog: 0, claimed: false }];
+  meta.daily.weekly = { prog: 0, claimed: false };
+  reseed(81);
+  startRun();
+  game.maxCombo = 30; game.kills = 0; game.coins = 0; game.score = 0;
+  endRun(false);
+  assert.strictEqual(meta.daily.missions[0].prog, 30, 'combo usa máximo, não soma');
+  meta.inv = [];
+  for (let s = 0; s < 5; s++) {
+    startStage(1, 0);
+    game.kills = 5; game.coins = 0; game.time = 40; game.damageTaken = true;
+    player.hp = player.maxhp; game.score = 0;
+    endRun(true);
+  }
+  assert.strictEqual(meta.daily.weekly.prog, 5, '5 estágios completos');
+  assert.ok(claimWeekly(), 'resgata a recompensa semanal');
+  assert.ok(meta.inv.some(i => i.type === 'weapon' && i.rar === 3), 'arma Épica garantida');
+  assert.ok(!claimWeekly(), 'semanal só uma vez');
+});
+
 console.log('\n' + passed + ' testes passaram.');
