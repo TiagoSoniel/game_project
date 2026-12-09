@@ -567,4 +567,58 @@ test('dados de conjuntos: 3 sets com bônus de 2 e 3 peças', () => {
   assert.ok(SETS.tempestade.bonus3.includes('salto'));
 });
 
+console.log('\n— Acessibilidade e configurações (GDD 8.2 / 9.3) —');
+test('configurações persistem com teclas padrão mescladas', () => {
+  settings.volume = 0.7; settings.reduceShake = true;
+  saveSettings();
+  const raw = JSON.parse(localStorage.getItem('autostrike_settings'));
+  assert.strictEqual(raw.volume, 0.7, 'volume salvo');
+  assert.strictEqual(raw.reduceShake, true, 'reduceShake salvo');
+  assert.ok(raw.keys && raw.keys.up && raw.keys.dodge && raw.keys.ability, 'teclas salvas');
+  settings.reduceShake = false; settings.volume = 0.5;
+  saveSettings();
+});
+test('reduzir screen shake diminui o tremor em 80%', () => {
+  game.shake = 0; settings.reduceShake = false;
+  shake(10);
+  assert.strictEqual(Math.round(game.shake), 10, 'sem redução');
+  settings.reduceShake = true;
+  game.shake = 0; shake(10);
+  assert.strictEqual(Math.round(game.shake), 2, 'com redução (20%)');
+  settings.reduceShake = false; game.shake = 0;
+});
+test('flash de dano na tela respeita a opção de acessibilidade', () => {
+  reseed(71);
+  startStage(1, 0);
+  player.iframe = 0; player.dodgeT = 0;
+  settings.flashes = true;
+  hurtPlayer(10, {});
+  assert.ok(game.flashT > 0, 'flash ativo por padrão');
+  settings.flashes = false;
+  game.flashT = 0;
+  player.iframe = 0; player.hp = player.maxhp;
+  hurtPlayer(10, {});
+  assert.strictEqual(game.flashT, 0, 'flash desligado com opção ativa');
+  settings.flashes = true;
+});
+test('remapeamento de teclas muda o movimento', () => {
+  reseed(73);
+  startStage(1, 0);
+  const y0 = player.y;
+  keys.KeyW = true;
+  update(1 / 60);
+  assert.ok(player.y < y0, 'W move para cima por padrão');
+  keys.KeyW = false;
+  settings.keys.up = 'KeyI';
+  const y1 = player.y;
+  update(1 / 60);
+  assert.ok(Math.abs(player.y - y1) < 0.5, 'W para de mover após remapear');
+  keys.KeyI = true;
+  const y2 = player.y;
+  update(1 / 60);
+  assert.ok(player.y < y2, 'nova tecla move o herói');
+  keys.KeyI = false;
+  settings.keys.up = 'KeyW';
+});
+
 console.log('\n' + passed + ' testes passaram.');

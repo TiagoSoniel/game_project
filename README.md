@@ -26,6 +26,7 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 7.7 Anti-monotonia: evento aleatório a cada ~30s (horda, elite, baú, fonte de cura) | ✅ |
 | 7.8 BOSS: 3 fases, 3 ataques telegrafados (rajada, investida, impacto em área), recompensa garantida | ✅ |
 | 8.2 Áudio: WebAudio sintetizado (sem assets) | ✅ |
+| 8.2 / 9.3 Acessibilidade: aba AJUSTES | ✅ Reduzir screen shake (tecla M) · flashes de dano na tela on/off · som on/off · volume 0-100% · vibração on/off · remapeamento de teclas (mover, esquiva, habilidade; setas sempre ativas) · configurações persistem em localStorage |
 | Inimigos: 5 tipos (grunt, atirador, voador, explosivo, elite) | ✅ |
 | Recorde local (localStorage) | ✅ |
 
@@ -76,7 +77,7 @@ node tests/run.js
 Bateria headless (sem dependências): monta um bundle temporário com stubs de DOM + RNG determinístico
 (LCG, seed fixa) + código do jogo + asserções, e roda tudo com `node`.
 
-47 testes em 11 grupos:
+51 testes em 12 grupos:
 - **Itens**: arma inicial, raridade→dano, custo de upgrade, nível máx 10×raridade, fusão, evolução
 - **Heróis**: escala de HP/dano, mecânica do Assassino (pós-esquiva), superaquecimento do Atirador
 - **Level up**: 3 escolhas, limite de 6 slots, cartas de fallback quando tudo está no máximo
@@ -97,6 +98,9 @@ Bateria headless (sem dependências): monta um bundle temporário com stubs de D
 - **Conjuntos**: drops atribuem set válido, detecção de 2 peças, bônus de 2 peças dos
   3 sets (dano/HP/cadência), +20% de dano em elite/BOSS com 3 peças do Caçador,
   sets mistos não ativam bônus e integridade dos dados dos sets
+- **Acessibilidade**: persistência das configurações (com teclas padrão mescladas),
+  screen shake reduzido em 80%, flash de dano respeitando a opção on/off e
+  remapeamento de teclas alterando o movimento em tempo real
 
 ## Fora do escopo desta fase
 Refino de atributos, rankings online (servidor) e coop —

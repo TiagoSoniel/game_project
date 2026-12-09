@@ -12,7 +12,7 @@
 </head>
 <body>
 <canvas id="game"></canvas>
-<div id="hint">WASD/Setas: mover · Espaço/Shift: esquiva · E: habilidade do herói · 1/2/3: escolher habilidade · M: shake · R: reiniciar</div>
+<div id="hint">WASD/Setas: mover · Espaço/Shift: esquiva · E: habilidade do herói · 1/2/3: escolher habilidade · R: reiniciar · AJUSTES no menu: acessibilidade e teclas</div>
 <script>
 "use strict";
 // ============================================================================
@@ -39,7 +39,16 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const dist2 = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; };
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 
-const settings = { reduceShake: false, sound: true };
+const DEFAULT_KEYS = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', dodge: 'Space', ability: 'KeyE' };
+const settings = { reduceShake: false, sound: true, flashes: true, volume: 0.5, vibration: true, keys: Object.assign({}, DEFAULT_KEYS) };
+let remapAction = null;
+function saveSettings(){ try { localStorage.setItem('autostrike_settings', JSON.stringify(settings)); } catch (e) {} }
+(function loadSettings(){
+  try {
+    const s = localStorage.getItem('autostrike_settings');
+    if (s) { const p = JSON.parse(s); const ks = p.keys || {}; delete p.keys; Object.assign(settings, p); settings.keys = Object.assign({}, DEFAULT_KEYS, ks); }
+  } catch (e) {}
+})();
 let best = { score: 0, kills: 0, time: 0 };
 try { const s = localStorage.getItem('autostrike_best'); if (s) best = JSON.parse(s); } catch (e) {}
 
@@ -47,8 +56,10 @@ const keys = {};
 window.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
-  if (e.code === 'KeyM') settings.reduceShake = !settings.reduceShake;
-  if (e.code === 'KeyE') useAbility();
+  if (remapAction) { settings.keys[remapAction] = e.code; remapAction = null; saveSettings(); return; }
+  if (e.code === 'KeyM') { settings.reduceShake = !settings.reduceShake; saveSettings(); }
+  if (e.code === settings.keys.dodge || e.code === 'ShiftLeft' || e.code === 'ShiftRight') tryDodge();
+  if (e.code === settings.keys.ability || e.code === 'KeyE') useAbility();
   if (e.code === 'KeyR' && (game.state === 'gameover' || game.state === 'victory')) { game.state = 'menu'; }
   if (game.state === 'levelup') {
     if (e.code === 'Digit1') chooseSkill(0);
@@ -105,8 +116,9 @@ const mouse = { x: 0, y: 0 };
 let AC = null, master = null;
 function audioInit(){
   if (AC) return;
-  try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0.5; master.connect(AC.destination); } catch (e) {}
+  try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = settings.volume; master.connect(AC.destination); } catch (e) {}
 }
+function applyVolume(){ if (master) master.gain.value = settings.volume; }
 function sfx(type, pitch){
   if (!AC || !settings.sound) return;
   const t = AC.currentTime;
@@ -126,7 +138,7 @@ function sfx(type, pitch){
     case 'boss': o.type = 'sawtooth'; [110, 110, 82].forEach((f, i) => { o.frequency.setValueAtTime(f, t + i * 0.25); }); g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.8); o.start(t); o.stop(t + 0.85); break;
   }
 }
-function vibrate(ms){ if (navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} }
+function vibrate(ms){ if (settings.vibration !== false && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} }
 
 // ------------------------------------------------------- /Progression ------
 // Economia persistente: moedas, shards, materiais, heróis, equipamentos (localStorage)
@@ -481,7 +493,7 @@ let owned = {};
 
 function resetRunState(){
   game = { state: 'menu', time: 0, kills: 0, coins: 0, score: 0, level: 1, xp: 0, xpNext: 8,
-    shake: 0, hitstop: 0, combo: 0, comboTimer: 0, comboBuff: 0, nextMilestone: 0,
+    shake: 0, hitstop: 0, flashT: 0, combo: 0, comboTimer: 0, comboBuff: 0, nextMilestone: 0,
     eventTimer: 25, spawnTimer: 1, bossSpawned: false, boss: null, bossDefeated: 0,
     choices: [], msg: null, msgT: 0, runDrops: [], shardsGained: 0, heroXpGain: 0, leveledUp: false,
     mode: 'survival', stageMap: 1, stageIdx: 0, goalTime: 0, damageTaken: false, starsEarned: 0,
@@ -801,6 +813,7 @@ function hurtPlayer(dmg, opts){
     addText(player.x, player.y - 26, Math.round(d), '#ff4444', 17);
     game.combo = 0; game.comboBuff = 0; game.nextMilestone = 0;
     player.shieldDelay = 4;
+    if (settings.flashes) game.flashT = 0.18;
     sfx('hurt'); shake(9); vibrate(120);
     burst(player.x, player.y, '#ff4444', 16, 220);
   }
@@ -1063,6 +1076,7 @@ function updateCosmetic(dt){
   for (const t of texts) { t.t -= dt; t.y += t.vy * dt; }
   texts = texts.filter(t => t.t > 0);
   game.shake = Math.max(0, game.shake - dt * 30);
+  game.flashT = Math.max(0, game.flashT - dt);
 }
 
 function update(dt){
@@ -1073,10 +1087,11 @@ function update(dt){
 
   // InputManager: teclado + joystick touch
   let mx = 0, my = 0;
-  if (keys.KeyW || keys.ArrowUp) my -= 1;
-  if (keys.KeyS || keys.ArrowDown) my += 1;
-  if (keys.KeyA || keys.ArrowLeft) mx -= 1;
-  if (keys.KeyD || keys.ArrowRight) mx += 1;
+  const K = settings.keys;
+  if (keys[K.up] || keys.ArrowUp) my -= 1;
+  if (keys[K.down] || keys.ArrowDown) my += 1;
+  if (keys[K.left] || keys.ArrowLeft) mx -= 1;
+  if (keys[K.right] || keys.ArrowRight) mx += 1;
   mx += touch.jx; my += touch.jy;
   const ml = Math.hypot(mx, my);
   if (ml > 1) { mx /= ml; my /= ml; }
@@ -1605,6 +1620,12 @@ function render(){
       ctx.globalAlpha = 1;
     }
 
+    if (game.flashT > 0) {
+      ctx.globalAlpha = clamp(game.flashT / 0.18, 0, 1) * 0.28;
+      ctx.fillStyle = '#ff3b3b';
+      ctx.fillRect(-40, -40, W + 80, H + 80);
+      ctx.globalAlpha = 1;
+    }
     drawHUD();
     drawTutorialHUD();
     if (game.state === 'levelup') drawLevelUp();
@@ -1756,6 +1777,42 @@ function drawHUD(){
   }
 }
 
+function keyLabel(code){ return String(code).replace('Key', '').replace('Digit', '').replace('Arrow', 'Seta ').replace('Space', 'Espaço').replace('ShiftLeft', 'Shift Esq.').replace('ShiftRight', 'Shift Dir.'); }
+
+function drawTabConfig(){
+  const cx = 20; let y = 124;
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px monospace';
+  ctx.fillText('ACESSIBILIDADE', cx, y); y += 30;
+  const tog = (label, key, yy) => {
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(cx, yy, 330, 38);
+    ctx.fillStyle = '#9fb0d0'; ctx.font = '12px monospace';
+    ctx.fillText(label, cx + 12, yy + 24);
+    uiBtn(cx + 236, yy + 4, 88, 30, settings[key] ? 'LIGADO' : 'DESLIGADO', () => { settings[key] = !settings[key]; saveSettings(); }, settings[key] ? 'rgba(91,255,138,0.18)' : 'rgba(255,255,255,0.06)');
+  };
+  tog('Reduzir screen shake (M)', 'reduceShake', y); y += 46;
+  tog('Flashes de dano na tela', 'flashes', y); y += 46;
+  tog('Som', 'sound', y); y += 46;
+  tog('Vibração (celular/gamepad)', 'vibration', y); y += 54;
+  ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(cx, y, 330, 38);
+  ctx.fillStyle = '#9fb0d0'; ctx.font = '12px monospace';
+  ctx.fillText('Volume: ' + Math.round(settings.volume * 100) + '%', cx + 12, y + 24);
+  uiBtn(cx + 156, y + 4, 44, 30, '-', () => { settings.volume = Math.max(0, Math.round((settings.volume - 0.1) * 10) / 10); applyVolume(); saveSettings(); });
+  uiBtn(cx + 206, y + 4, 44, 30, '+', () => { settings.volume = Math.min(1, Math.round((settings.volume + 0.1) * 10) / 10); applyVolume(); saveSettings(); });
+  y += 66;
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px monospace';
+  ctx.fillText('CONTROLES (clique e pressione a nova tecla)', cx, y); y += 28;
+  const acts = [['up', 'Cima'], ['down', 'Baixo'], ['left', 'Esquerda'], ['right', 'Direita'], ['dodge', 'Esquiva'], ['ability', 'Habilidade']];
+  for (const [act, label] of acts) {
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(cx, y, 330, 34);
+    ctx.fillStyle = '#9fb0d0'; ctx.font = '12px monospace';
+    ctx.fillText(label, cx + 12, y + 22);
+    uiBtn(cx + 180, y + 3, 144, 28, remapAction === act ? 'PRESSIONE...' : keyLabel(settings.keys[act]), () => { remapAction = act; }, remapAction === act ? 'rgba(255,212,91,0.22)' : undefined);
+    y += 40;
+  }
+  ctx.fillStyle = '#5a6480'; ctx.font = '11px monospace';
+  ctx.fillText('Setas sempre movem. Esquiva: Shift também funciona. Configurações salvas automaticamente.', cx, y + 6);
+}
+
 function wrapText(txt, x, y, maxw, lh){
   const words = txt.split(/\s+/);
   let line = '', yy = y;
@@ -1890,7 +1947,7 @@ function drawMetaMenu(){
   ctx.textAlign = 'left';
 
   // Abas
-  const tabs = [['play', 'JOGAR'], ['stage', 'STAGE'], ['heroes', 'HERÓIS'], ['gear', 'EQUIP'], ['event', 'EVENTO'], ['shop', 'LOJA'], ['book', 'BESTIÁRIO'], ['achv', 'CONQUISTAS']];
+  const tabs = [['play', 'JOGAR'], ['stage', 'STAGE'], ['heroes', 'HERÓIS'], ['gear', 'EQUIP'], ['event', 'EVENTO'], ['shop', 'LOJA'], ['book', 'BESTIÁRIO'], ['achv', 'CONQUISTAS'], ['config', 'AJUSTES']];
   let tx = 20;
   for (const [id, label] of tabs) {
     const active = meta.tab === id;
@@ -1911,6 +1968,7 @@ function drawMetaMenu(){
   else if (meta.tab === 'shop') drawTabShop();
   else if (meta.tab === 'book') drawTabBook();
   else if (meta.tab === 'achv') drawTabAchv();
+  else if (meta.tab === 'config') drawTabConfig();
   else drawTabGear();
 }
 
