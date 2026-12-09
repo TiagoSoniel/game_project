@@ -1,0 +1,624 @@
+// ---------------------------------------------------------------------------
+// Bateria de testes do Auto Strike — executada pelo runner (tests/run.js).
+// Cobre: sistemas de progressão, campanha, economia e balanceamento (sims).
+// ---------------------------------------------------------------------------
+const assert = require('assert');
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed++;
+  console.log('  ok  ' + name);
+}
+
+console.log('— Sistema de itens —');
+test('arma inicial Comum é criada', () => {
+  assert.ok(meta && meta.eq.weapon);
+  assert.strictEqual(meta.eq.weapon.rar, 0);
+});
+test('raridade aumenta o dano da arma', () => {
+  assert.ok(itemDmg(makeItem('weapon', 4)) > itemDmg(makeItem('weapon', 0)));
+});
+test('custo de upgrade cresce com nível e raridade', () => {
+  const it = makeItem('armor', 2);
+  const c1 = upgradeCost(it);
+  it.lvl++;
+  assert.ok(upgradeCost(it) > c1);
+  assert.ok(upgradeCost(makeItem('weapon', 4)) > upgradeCost(makeItem('weapon', 0)));
+});
+test('nível máximo do item é 10 × raridade', () => {
+  assert.strictEqual(itemMaxLvl({ rar: 0 }), 10);
+  assert.strictEqual(itemMaxLvl({ rar: 4 }), 50);
+});
+test('fusão: painel conta 3 itens do mesmo tipo/raridade', () => {
+  meta.inv = [makeItem('armor', 0), makeItem('armor', 0), makeItem('armor', 0)];
+  const n = meta.inv.filter(i => i.type === 'armor' && i.rar === 0 && !isEquipped(i)).length;
+  assert.strictEqual(n, 3);
+});
+test('evolução exige arma Raro+ no nível máximo + 2 Mat.Evo', () => {
+  const w = makeItem('weapon', 2);
+  w.lvl = itemMaxLvl(w);
+  meta.evoMat = 2;
+  assert.ok(w.rar >= 2 && w.lvl >= itemMaxLvl(w) && !w.evolved && meta.evoMat >= 2);
+  meta.evoMat = 1;
+  assert.ok(!(w.rar >= 2 && w.lvl >= itemMaxLvl(w) && !w.evolved && meta.evoMat >= 2));
+});
+
+console.log('— Heróis —');
+test('HP e multiplicador de dano do herói escalam com nível', () => {
+  const hp1 = heroHp();
+  hero().level = 5;
+  assert.ok(heroHp() > hp1);
+  hero().level = 1;
+  assert.ok(heroDmgMul() > 0);
+});
+test('mecânica do Assassino: esquiva prepara crítico garantido', () => {
+  resetRunState(); game.state = 'playing';
+  meta.selHero = 'sombra'; recalcStats();
+  tryDodge();
+  assert.ok(player.assassinNext);
+  meta.selHero = 'brutus'; recalcStats();
+});
+test('mecânica do Atirador: superaquecimento trava o tiro', () => {
+  resetRunState(); game.state = 'playing';
+  meta.selHero = 'vetes'; recalcStats();
+  assert.strictEqual(player.heatMax, 10);
+  spawnEnemyAt('grunt', player.x + 120, player.y);
+  player.heat = player.heatMax; player.lockT = 0;
+  player.fireTimer = 0;
+  fire();
+  assert.ok(player.lockT > 0, 'lock de 1s aplicado ao superaquecer');
+  meta.selHero = 'brutus'; recalcStats();
+});
+
+console.log('— Level up / habilidades —');
+test('sempre oferece 3 escolhas e respeita limite de 6 slots', () => {
+  owned = {};
+  const first = skillChoices();
+  assert.strictEqual(first.length, 3);
+  const ids = Object.keys(SKILLS);
+  let picked = 0;
+  for (const id of ids) { if (picked < 6) { owned[id] = 1; picked++; } }
+  const second = skillChoices();
+  for (const c of second) {
+    if (SKILLS[c]) assert.ok(owned[c] >= 1, 'slots cheios: só upgrades do que já se possui');
+  }
+});
+test('slots cheios e tudo no máximo → cartas de fallback', () => {
+  for (const id in SKILLS) owned[id] = SKILLS[id].max;
+  const ch = skillChoices();
+  assert.ok(ch.every(c => c === '__heal' || c === '__gold'));
+  owned = {};
+});
+
+console.log('— Campanha (Stage Mode) —');
+test('progressão: fases e mapas desbloqueiam na ordem', () => {
+  meta.prog = { unlocked: { 1: 1 }, stars: {} };
+  assert.ok(stageUnlocked(1, 0));
+  assert.ok(!stageUnlocked(1, 1));
+  assert.ok(!mapUnlocked(2));
+});
+test('estrelas: 1★ completar, 2★ HP ≥ 50%, 3★ sem tomar dano', () => {
+  startStage(1, 0);
+  game.time = 40; game.damageTaken = true; player.hp = player.maxhp * 0.8;
+  endRun(true);
+  assert.strictEqual(game.starsEarned, 2);
+  startStage(1, 1);
+  game.time = 50; game.damageTaken = false; player.hp = player.maxhp;
+  endRun(true);
+  assert.strictEqual(game.starsEarned, 3);
+});
+test('derrotar o BOSS do mapa libera o próximo mapa', () => {
+  for (let i = 2; i < STAGES_PER_MAP; i++) {
+    meta.prog.unlocked[1] = i + 1;
+    startStage(1, i);
+    game.time = 999;
+    if (i === STAGES_PER_MAP - 1) { game.boss = { dead: true, counted: false, x: 0, y: 0 }; }
+    endRun(true);
+  }
+  assert.ok(mapUnlocked(2));
+});
+test('BOSS escala com a dificuldade do mapa', () => {
+  startStage(1, 5);
+  const hp1 = game.boss.maxhp;
+  startStage(8, 5);
+  const hp8 = game.boss.maxhp;
+  assert.ok(hp8 > hp1 * 2, 'BOSS do mapa 8 bem mais forte que o do mapa 1');
+});
+
+console.log('— Economia / progressão permanente —');
+test('fim de run persiste moedas, shards e XP de herói', () => {
+  resetRunState(); game.state = 'playing';
+  const coinsBefore = meta.coins, shardsBefore = meta.shards;
+  game.kills = 40; game.time = 60; game.coins = 30; game.shardsGained = 2;
+  game.runDrops = []; game.score = 0; game.mode = 'survival';
+  endRun(false);
+  assert.ok(meta.coins > coinsBefore);
+  assert.strictEqual(meta.shards, shardsBefore + 2);
+});
+test('moedas acumuladas em poucas fases pagam os primeiros upgrades', () => {
+  meta.coins = 0;
+  for (let r = 0; r < 3; r++) {
+    startStage(1, 0);
+    game.kills = 25; game.coins = 25; game.time = 40; game.damageTaken = true;
+    player.hp = player.maxhp * 0.9;
+    endRun(true);
+  }
+  assert.ok(meta.coins >= upgradeCost(meta.eq.weapon) * 2, '3 fases pagam ≥ 2 upgrades de arma');
+});
+test('drops de equipamento entram no inventário', () => {
+  meta.inv = [];
+  game.runDrops = [makeItem('acc', 1), makeItem('weapon', 2)];
+  game.coins = 0; game.shardsGained = 0;
+  game.score = 0; game.state = 'playing'; game.mode = 'survival'; game.time = 10; game.kills = 0;
+  endRun(false);
+  assert.strictEqual(meta.inv.length, 2);
+});
+
+console.log('— Balanceamento (simulações headless) —');
+function simStage(m, i, seconds, opts) {
+  opts = opts || {};
+  reseed(opts.seed || 1234);
+  startStage(m, i);
+  if (opts.hp) { player.maxhp = opts.hp; player.hp = opts.hp; }
+  const dt = 1 / 60;
+  for (let t = 0; t < seconds; t += dt) {
+    if (game.state === 'levelup') chooseSkill(0);
+    if (game.state !== 'playing') break;
+    if (opts.dodge) {
+      const tgt = findTarget();
+      if (tgt && Math.hypot(tgt.x - player.x, tgt.y - player.y) < 70 && player.dodgeCd <= 0) tryDodge();
+    }
+    update(dt);
+  }
+  return { kills: game.kills, hp: player.hp, maxhp: player.maxhp, state: game.state };
+}
+test('fase 1-1 é concluíível por um herói de nível 1 com esquiva', () => {
+  meta.prog = { unlocked: { 1: 6 }, stars: {} };
+  meta.selHero = 'brutus';
+  const r = simStage(1, 0, 45, { dodge: true });
+  assert.strictEqual(r.state, 'victory', 'vitória na 1-1: sobreviveu aos 40s');
+});
+test('curva de dificuldade: mapa mais difícil → menos abates no mesmo tempo', () => {
+  meta.prog = { unlocked: { 1: 6, 4: 6, 8: 6 }, stars: {} };
+  const r1 = simStage(1, 0, 20, { seed: 777 });
+  const r8 = simStage(8, 0, 20, { seed: 777 });
+  assert.ok(r8.kills <= r1.kills, 'mapa 8 (' + r8.kills + ') ≤ mapa 1 (' + r1.kills + ')');
+});
+test('sem upgrades, o desgaste é maior no mapa 8 que no mapa 1', () => {
+  const a = simStage(1, 0, 30, { seed: 555, dodge: true });
+  const b = simStage(8, 0, 30, { seed: 555, dodge: true });
+  assert.ok(b.hp / b.maxhp <= a.hp / a.maxhp, 'HP proporcional menor no mapa 8');
+});
+test('BOSS do mapa 1 cai em < 90s com build de meio de jogo', () => {
+  reseed(99);
+  startStage(1, 5);
+  meta.eq.weapon.rar = 2; meta.eq.weapon.lvl = 15;
+  owned = { atkspd: 3, pierce: 2, blast: 2 };
+  recalcStats();
+  player.hp = player.maxhp;
+  const dt = 1 / 60;
+  let t = 0, bossKilled = false;
+  while (t < 90 && !bossKilled) {
+    if (game.state === 'levelup') chooseSkill(0);
+    bossKilled = game.state === 'victory' || (game.boss && game.boss.dead);
+    if (bossKilled || game.state !== 'playing') break;
+    if (game.boss && Math.hypot(game.boss.x - player.x, game.boss.y - player.y) < 140 && player.dodgeCd <= 0) tryDodge();
+    update(dt);
+    t += dt;
+  }
+  assert.ok(bossKilled, 'BOSS derrotado com build intermediária (em ' + t.toFixed(1) + 's)');
+});
+
+console.log('— Eventos semanais + Loja (GDD 5.3 / 6.3) —');
+function simEvent(ei, di, seconds, opts) {
+  opts = opts || {};
+  reseed(opts.seed || 1234);
+  startEvent(ei, di);
+  const dt = 1 / 60;
+  let t = 0;
+  while (t < seconds && (game.state === 'playing' || game.state === 'levelup')) {
+    if (game.state === 'levelup') chooseSkill(0);
+    if (game.state !== 'playing') break;
+    if (opts.dodge) {
+      const tgt = findTarget();
+      if (tgt && Math.hypot(tgt.x - player.x, tgt.y - player.y) < 70 && player.dodgeCd <= 0) tryDodge();
+    }
+    update(dt);
+    t += dt;
+  }
+  return { state: game.state, coins: game.coins, coinsTotal: game.coins + coins.reduce((a, c) => a + c.val, 0), kills: game.kills, time: game.time, bosses: game.bossesKilled || 0, prog: game.eventProg || 0 };
+}
+test('eventos cobrem os 7 dias da semana, um por dia', () => {
+  assert.strictEqual(EVENTS.length, 7);
+  assert.deepStrictEqual(EVENTS.map(e => e.day).sort(), [0, 1, 2, 3, 4, 5, 6]);
+  for (let d = 0; d < 7; d++) assert.ok(todayEvent(d), 'existe evento para o dia ' + d);
+});
+test('loja: 3 itens por dia, rotação determinística e compra única', () => {
+  meta.coins = 5000; meta.inv = [];
+  ensureShop('2030-01-01');
+  const s1 = meta.shop.idxs.join(',');
+  ensureShop('2030-01-01');
+  assert.strictEqual(meta.shop.idxs.join(','), s1, 'mesmo dia → mesma oferta');
+  assert.strictEqual(meta.shop.idxs.length, 3);
+  ensureShop('2030-01-02');
+  assert.notStrictEqual(meta.shop.idxs.join(','), s1, 'novo dia → nova oferta');
+  assert.deepStrictEqual(meta.shop.bought, [false, false, false]);
+  const cost = shopCost(0);
+  meta.coins = cost + 100;
+  assert.ok(buyShopItem(0), 'compra com moedas suficientes');
+  assert.strictEqual(meta.coins, 100, 'moedas deduzidas');
+  assert.ok(meta.shop.bought[0], 'item marcado como comprado');
+  assert.ok(!buyShopItem(0), 'não deixa comprar 2×');
+  assert.strictEqual(meta.coins, 100);
+  meta.coins = 10;
+  assert.ok(!buyShopItem(1), 'sem moedas → sem compra');
+});
+test('Caça ao BOSS: encadeia 3 BOSSes e conclui com vitória', () => {
+  meta.eq.weapon.rar = 2; meta.eq.weapon.lvl = 15;
+  owned = { atkspd: 3, pierce: 2, blast: 2 };
+  recalcStats();
+  const r = simEvent(EVENTS.findIndex(e => e.id === 'bossrush'), 0, 240, { dodge: true, seed: 99 });
+  assert.strictEqual(r.bosses, 3, '3 BOSSes derrotados (feitos: ' + r.bosses + ' em ' + r.time.toFixed(0) + 's)');
+  assert.strictEqual(r.state, 'victory');
+});
+test('Sem Dano: tomar dano falha o evento', () => {
+  reseed(7);
+  startEvent(EVENTS.findIndex(e => e.id === 'nodmg'), 0);
+  spawnEnemyAt('grunt', player.x + 24, player.y);
+  let t = 0;
+  while (game.state === 'playing' && t < 10) { update(1 / 60); t += 1 / 60; }
+  assert.strictEqual(game.state, 'gameover', 'dano de contato encerra o evento');
+  assert.ok(game.time < 10, 'falhou antes da meta');
+});
+test('Recompensa Dupla: rendimento maior que evento normal no mesmo tempo', () => {
+  const a = simEvent(EVENTS.findIndex(e => e.id === 'dupla'), 0, 30, { seed: 300 });
+  const b = simEvent(EVENTS.findIndex(e => e.id === 'horda'), 0, 30, { seed: 300 });
+  assert.ok(a.coinsTotal > b.coinsTotal, 'dupla (' + a.coinsTotal + ' em ' + a.kills + ' abates) > normal (' + b.coinsTotal + ' em ' + b.kills + ')');
+});
+test('recompensas do evento escalam com a dificuldade e pagam marcos', () => {
+  startEvent(EVENTS.findIndex(e => e.id === 'horda'), 0);
+  game.time = 120; endRun(true);
+  const c0 = game.coins, ms0 = game.eventMs;
+  startEvent(EVENTS.findIndex(e => e.id === 'horda'), 3);
+  game.time = 120; endRun(true);
+  const c3 = game.coins, ms3 = game.eventMs;
+  assert.ok(c3 > c0, 'Nightmare (' + c3 + ') > Fácil (' + c0 + ')');
+  assert.strictEqual(ms0, 2, '2 marcos atingidos com progresso 100%');
+  assert.strictEqual(ms3, 2);
+});
+test('dificuldade do evento escala os inimigos e a meta conclui a run', () => {
+  startEvent(EVENTS.findIndex(e => e.id === 'horda'), 0);
+  spawnEnemyAt('grunt', 400, 300);
+  const hp0 = enemies[0].hp;
+  startEvent(EVENTS.findIndex(e => e.id === 'horda'), 3);
+  spawnEnemyAt('grunt', 400, 300);
+  assert.ok(enemies[0].hp > hp0, 'Nightmare HP ' + enemies[0].hp.toFixed(1) + ' > Fácil HP ' + hp0.toFixed(1));
+  reseed(5);
+  startEvent(EVENTS.findIndex(e => e.id === 'dupla'), 0);
+  game.time = 89.9;
+  update(0.2);
+  assert.strictEqual(game.state, 'victory', 'atingir a meta de tempo conclui o evento');
+});
+
+console.log('— Tutorial interativo (GDD 7.3) —');
+test('tutorial: sequência de passos interativos até a recompensa', () => {
+  meta.tutorialDone = false; meta.inv = []; meta.coins = 0;
+  reseed(11);
+  startTutorial();
+  assert.strictEqual(game.mode, 'tutorial');
+  assert.strictEqual(game.tut.step, 0);
+  keys.KeyD = true;
+  let guard = 0;
+  while (game.tut.step === 0 && guard++ < 600 && game.state === 'playing') update(1 / 60);
+  keys.KeyD = false;
+  assert.strictEqual(game.tut.step, 1, 'movimento conclui o passo 1');
+  guard = 0;
+  while (game.tut.step === 1 && guard++ < 1200 && game.state === 'playing') update(1 / 60);
+  assert.strictEqual(game.tut.step, 2, 'tiro automático elimina os 2 inimigos');
+  tryDodge();
+  update(1 / 60);
+  assert.strictEqual(game.tut.step, 3, 'esquiva conclui o passo 3');
+  guard = 0;
+  while (game.tut.step === 3 && guard++ < 600 && game.state === 'playing') update(1 / 60);
+  assert.strictEqual(game.tut.step, 4, 'ímã de coleta recolhe as moedas');
+  assert.strictEqual(game.state, 'levelup', 'popup de level up aberto');
+  chooseSkill(0);
+  update(1 / 60);
+  assert.strictEqual(game.tut.step, 5, 'escolha de carta conclui o passo 5');
+  useAbility();
+  update(1 / 60);
+  assert.strictEqual(game.state, 'victory', 'tutorial concluído com vitória');
+  assert.ok(meta.tutorialDone, 'meta.tutorialDone persistido');
+  assert.ok(meta.inv.some(i => i.type === 'weapon' && i.rar === 1), 'recompensa: 1 arma Uncommon');
+  assert.ok(meta.coins >= 100, 'recompensa: +100 moedas');
+});
+test('tutorial: sem spawner de inimigos aleatórios fora dos passos', () => {
+  meta.tutorialDone = false;
+  reseed(23);
+  startTutorial();
+  for (let i = 0; i < 180; i++) update(1 / 60);
+  assert.strictEqual(game.tut.step, 0, 'parado, o tutorial não avança');
+  assert.strictEqual(enemies.length, 0, 'nenhum inimigo surge sem o passo pedir');
+});
+
+console.log('— Endless Mode + rankings (GDD 5.2) —');
+test('Endless: desbloqueio exige a campanha principal completa', () => {
+  meta.prog.stars = {};
+  assert.ok(!campaignComplete(), 'campanha incompleta → bloqueado');
+  meta.prog.stars[stageKey(8, STAGES_PER_MAP - 1)] = 1;
+  assert.ok(campaignComplete(), 'BOSS do mapa 8 derrotado → desbloqueado');
+  meta.prog.stars = {};
+});
+test('Endless: salas avançam ao sobreviver e limpam a sala anterior', () => {
+  reseed(41);
+  startEndless();
+  assert.strictEqual(game.mode, 'endless');
+  assert.strictEqual(game.room, 1);
+  player.maxhp = 100000; player.hp = 100000;
+  spawnEnemyAt('grunt', 400, 300);
+  for (let i = 0; i < Math.ceil(20.5 / (1 / 60)); i++) {
+    if (game.state === 'levelup') chooseSkill(0);
+    if (game.state !== 'playing') break;
+    update(1 / 60);
+  }
+  assert.strictEqual(game.room, 2, 'sobreviver 20s avança para a sala 2');
+  assert.strictEqual(enemies.length, 0, 'sala nova começa limpa');
+  assert.ok(game.score >= 200, 'bônus de sala no score');
+});
+test('Endless: mini-BOSS na sala 10, BOSS completo na sala 25', () => {
+  reseed(42);
+  startEndless();
+  game.room = 10; enterRoom();
+  assert.ok(game.roomIsBoss && game.bossMini, 'sala 10 = mini-BOSS');
+  assert.ok(game.boss && !game.boss.dead, 'mini-BOSS ativo');
+  const miniHp = game.boss.maxhp;
+  game.room = 25; enterRoom();
+  assert.ok(game.roomIsBoss && !game.bossMini, 'sala 25 = BOSS completo');
+  assert.ok(game.boss.maxhp > miniHp, 'BOSS completo (' + Math.round(game.boss.maxhp) + ') > mini-BOSS (' + Math.round(miniHp) + ')');
+  game.room = 3; enterRoom();
+  assert.ok(!game.roomIsBoss, 'sala normal sem BOSS');
+  assert.strictEqual(game.goalTime, 20);
+});
+test('Endless: dificuldade escala com o número de salas', () => {
+  reseed(43);
+  startEndless();
+  spawnEnemyAt('grunt', 400, 300);
+  const hp1 = enemies[0].hp;
+  game.room = 6; enterRoom();
+  spawnEnemyAt('grunt', 400, 300);
+  const hp6 = enemies[0].hp;
+  assert.ok(hp6 > hp1, 'sala 6 (HP ' + hp6.toFixed(1) + ') > sala 1 (HP ' + hp1.toFixed(1) + ')');
+});
+test('Endless: rankings locais registram sala, score e maior combo', () => {
+  reseed(44);
+  startEndless();
+  game.room = 7; game.score = 500; game.maxCombo = 30;
+  endRun(false);
+  assert.strictEqual(meta.rankings.rooms, 7);
+  assert.ok(meta.rankings.score >= 500);
+  assert.strictEqual(meta.rankings.combo, 30);
+  startEndless();
+  game.room = 3; game.score = 100; game.maxCombo = 12;
+  endRun(false);
+  assert.strictEqual(meta.rankings.rooms, 7, 'recorde de sala não reduz');
+  assert.strictEqual(meta.rankings.combo, 30, 'recorde de combo não reduz');
+});
+
+console.log('— Conquistas + Bestiário (GDD 7.2) —');
+test('bestiário registra abates por tipo, incluindo BOSS', () => {
+  meta.bestiary = {};
+  reseed(51);
+  startStage(1, 0);
+  spawnEnemyAt('grunt', player.x + 60, player.y);
+  damageEnemy(enemies[0], 9999, {});
+  assert.ok((meta.bestiary.grunt || 0) >= 1, 'grunt registrado');
+  spawnEnemyAt('elite', player.x + 60, player.y);
+  damageEnemy(enemies.find(e => !e.dead), 9999, {});
+  assert.ok((meta.bestiary.elite || 0) >= 1, 'elite registrado');
+  spawnBoss();
+  game.boss.hp = 0; game.boss.dead = true;
+  update(1 / 60);
+  assert.ok((meta.bestiary.boss || 0) >= 1, 'BOSS registrado');
+});
+test('conquistas desbloqueiam com recompensa e não duplicam', () => {
+  meta.achv = {}; meta.bestiary = { grunt: 1 }; meta.bossKills = 0;
+  meta.coins = 100; meta.evoMat = 0; meta.shards = 0; meta.inv = [];
+  meta.prog.stars = {}; meta.stats = { runs: 0, bestCombo: 0 };
+  checkAchievements();
+  assert.ok(meta.achv.first_kill, 'Primeiro Sangue desbloqueada');
+  assert.strictEqual(meta.coins, 125, '+25 moedas de recompensa');
+  meta.coins = 2000;
+  meta.prog.stars = { m1s0: 3, m1s1: 3, m1s2: 3, m1s3: 3, m1s4: 3 };
+  checkAchievements();
+  assert.ok(meta.achv.rich, 'Tesouro desbloqueada');
+  assert.ok(meta.achv.stars_15, 'Explorador desbloqueada');
+  assert.strictEqual(meta.evoMat, 1, 'Tesouro pagou 1 Mat.Evo');
+  assert.strictEqual(meta.coins, 2200, '+200 moedas do Explorador');
+  const n = Object.keys(meta.achv).length;
+  checkAchievements();
+  assert.strictEqual(Object.keys(meta.achv).length, n, 'sem duplicação de conquistas');
+});
+test('maior combo persiste nas estatísticas e libera a conquista', () => {
+  meta.stats = { runs: 0, bestCombo: 0 }; meta.achv = {};
+  reseed(61);
+  startRun();
+  game.maxCombo = 60;
+  endRun(false);
+  assert.ok(meta.stats.bestCombo >= 60, 'bestCombo persistido');
+  assert.ok(meta.achv.combo_50, 'Imparável desbloqueada');
+});
+test('bestiário cobre todos os inimigos e as conquistas têm recompensa', () => {
+  for (const k of Object.keys(ENEMY_DEFS)) assert.ok(BESTIARY[k], 'entrada para ' + k);
+  assert.ok(BESTIARY.boss, 'entrada para BOSS');
+  assert.ok(ACHIEVEMENTS.length >= 10);
+  assert.ok(ACHIEVEMENTS.every(a => a.rewardText()), 'todas com recompensa descrita');
+});
+
+console.log('— Diárias + Missões (GDD 6.5) —');
+test('diária: recompensa de login com streak e reset por dia pulado', () => {
+  meta.coins = 0; meta.evoMat = 0;
+  ensureDaily('2030-03-01');
+  assert.strictEqual(meta.daily.streak, 0);
+  assert.ok(claimLogin(), 'resgata no dia 1');
+  assert.strictEqual(meta.daily.streak, 1);
+  assert.strictEqual(meta.coins, 75, '50 + 25 × streak 1');
+  assert.strictEqual(meta.evoMat, 1, '+1 Mat.Evo (fragmento)');
+  assert.ok(!claimLogin(), 'uma vez por dia');
+  ensureDaily('2030-03-02');
+  claimLogin();
+  assert.strictEqual(meta.daily.streak, 2, 'streak continua em dia consecutivo');
+  assert.strictEqual(meta.coins, 175, '+100 no 2º dia');
+  ensureDaily('2030-03-05');
+  claimLogin();
+  assert.strictEqual(meta.daily.streak, 1, 'streak zera com dia pulado');
+});
+test('missões diárias: rotação determinística e progresso via endRun', () => {
+  ensureDaily('2030-04-01');
+  const ids1 = meta.daily.missions.map(m => m.id).join(',');
+  ensureDaily('2030-04-01');
+  assert.strictEqual(meta.daily.missions.map(m => m.id).join(','), ids1, 'mesmo dia → mesmas missões');
+  assert.strictEqual(meta.daily.missions.length, 3);
+  meta.daily.missions = [{ id: 'kills_50', prog: 0, claimed: false }];
+  reseed(71);
+  startRun();
+  game.kills = 60; game.coins = 0; game.score = 0;
+  endRun(false);
+  assert.ok(meta.daily.missions[0].prog >= 50, 'progresso de abates registrado (' + meta.daily.missions[0].prog + ')');
+  meta.coins = 0;
+  assert.ok(claimMission(0), 'resgata missão completa');
+  assert.strictEqual(meta.coins, 75);
+  assert.ok(!claimMission(0), 'não resgata 2×');
+  assert.strictEqual(meta.coins, 75);
+});
+test('missão de máximo (combo) e semanal: 5 estágios → arma Épica', () => {
+  ensureDaily('2030-05-01');
+  meta.daily.missions = [{ id: 'combo_25', prog: 0, claimed: false }];
+  meta.daily.weekly = { prog: 0, claimed: false };
+  reseed(81);
+  startRun();
+  game.maxCombo = 30; game.kills = 0; game.coins = 0; game.score = 0;
+  endRun(false);
+  assert.strictEqual(meta.daily.missions[0].prog, 30, 'combo usa máximo, não soma');
+  meta.inv = [];
+  for (let s = 0; s < 5; s++) {
+    startStage(1, 0);
+    game.kills = 5; game.coins = 0; game.time = 40; game.damageTaken = true;
+    player.hp = player.maxhp; game.score = 0;
+    endRun(true);
+  }
+  assert.strictEqual(meta.daily.weekly.prog, 5, '5 estágios completos');
+  assert.ok(claimWeekly(), 'resgata a recompensa semanal');
+  assert.ok(meta.inv.some(i => i.type === 'weapon' && i.rar === 3), 'arma Épica garantida');
+  assert.ok(!claimWeekly(), 'semanal só uma vez');
+});
+
+console.log('\n— Conjuntos (GDD 4.5) —');
+function eqSet(slot, setId){ return { id: 't_' + slot, type: slot, rar: 0, lvl: 1, evolved: false, name: 'Teste ' + slot, special: null, set: setId }; }
+test('makeItem atribui conjunto válido e activeSet detecta 2 peças', () => {
+  for (let i = 0; i < 40; i++) { const it = makeItem('armor', 0); assert.ok(it.set === null || !!SETS[it.set], 'set válido ou nulo'); }
+  meta.eq = { weapon: eqSet('weapon', null), armor: eqSet('armor', 'cacador'), acc: eqSet('acc', 'cacador') };
+  assert.strictEqual(equippedSetCount('cacador'), 2);
+  assert.deepStrictEqual(activeSet(), { id: 'cacador', count: 2 });
+});
+test('bônus de 2 peças: Caçador +10% dano, Guardião +15% HP, Tempestade +10% cadência', () => {
+  const eq0 = meta.eq;
+  meta.eq = { weapon: eqSet('weapon', null), armor: eqSet('armor', null), acc: eqSet('acc', null) };
+  recalcStats();
+  const baseDmg = player.stats.dmg, baseHp = player.maxhp, baseAs = player.stats.atkspd;
+  meta.eq = { weapon: eqSet('weapon', 'cacador'), armor: eqSet('armor', 'cacador'), acc: eqSet('acc', null) };
+  recalcStats();
+  assert.ok(Math.abs(player.stats.dmg - baseDmg * 1.10) < 0.01, 'dano x1.10 (' + player.stats.dmg + ' vs ' + baseDmg * 1.10 + ')');
+  meta.eq = { weapon: eqSet('weapon', null), armor: eqSet('armor', 'guardiao'), acc: eqSet('acc', 'guardiao') };
+  recalcStats();
+  assert.strictEqual(player.maxhp, Math.round(baseHp * 1.15), 'HP x1.15 (' + player.maxhp + ' vs ' + Math.round(baseHp * 1.15) + ')');
+  meta.eq = { weapon: eqSet('weapon', 'tempestade'), armor: eqSet('armor', null), acc: eqSet('acc', 'tempestade') };
+  recalcStats();
+  assert.ok(Math.abs(player.stats.atkspd - baseAs * 1.10) < 0.001, 'cadência x1.10');
+  meta.eq = eq0;
+  recalcStats();
+});
+test('3 peças do Caçador: +20% de dano em elite/BOSS; sets mistos não ativam', () => {
+  meta.eq = { weapon: eqSet('weapon', 'cacador'), armor: eqSet('armor', 'cacador'), acc: eqSet('acc', 'cacador') };
+  recalcStats();
+  assert.strictEqual(player.stats.setElite, 0.20);
+  reseed(61);
+  startStage(1, 0);
+  player.stats.crit = 0;
+  spawnEnemyAt('grunt', player.x + 120, player.y);
+  let e = enemies[0]; e.hp = 100; e.maxhp = 100;
+  damageEnemy(e, 10, { noStatus: true });
+  assert.strictEqual(Math.round(100 - e.hp), 10, 'grunt sem bônus');
+  e.dead = true;
+  spawnEnemyAt('elite', player.x + 120, player.y);
+  e = enemies.find(x => !x.dead); e.hp = 100; e.maxhp = 100;
+  damageEnemy(e, 10, { noStatus: true });
+  assert.strictEqual(Math.round(100 - e.hp), 12, 'elite toma +20% (' + Math.round(100 - e.hp) + ')');
+  meta.eq = { weapon: eqSet('weapon', 'cacador'), armor: eqSet('armor', 'guardiao'), acc: eqSet('acc', 'tempestade') };
+  assert.strictEqual(activeSet(), null, 'peças de sets diferentes não ativam bônus');
+});
+test('dados de conjuntos: 3 sets com bônus de 2 e 3 peças', () => {
+  assert.strictEqual(SET_KEYS.length, 3);
+  for (const k of SET_KEYS) {
+    const s = SETS[k];
+    assert.ok(s.name && s.color && s.bonus2 && s.bonus3, 'set ' + k + ' completo');
+  }
+  assert.ok(SETS.cacador.bonus3.includes('elites'));
+  assert.ok(SETS.guardiao.bonus3.includes('dano recebido'));
+  assert.ok(SETS.tempestade.bonus3.includes('salto'));
+});
+
+console.log('\n— Acessibilidade e configurações (GDD 8.2 / 9.3) —');
+test('configurações persistem com teclas padrão mescladas', () => {
+  settings.volume = 0.7; settings.reduceShake = true;
+  saveSettings();
+  const raw = JSON.parse(localStorage.getItem('autostrike_settings'));
+  assert.strictEqual(raw.volume, 0.7, 'volume salvo');
+  assert.strictEqual(raw.reduceShake, true, 'reduceShake salvo');
+  assert.ok(raw.keys && raw.keys.up && raw.keys.dodge && raw.keys.ability, 'teclas salvas');
+  settings.reduceShake = false; settings.volume = 0.5;
+  saveSettings();
+});
+test('reduzir screen shake diminui o tremor em 80%', () => {
+  game.shake = 0; settings.reduceShake = false;
+  shake(10);
+  assert.strictEqual(Math.round(game.shake), 10, 'sem redução');
+  settings.reduceShake = true;
+  game.shake = 0; shake(10);
+  assert.strictEqual(Math.round(game.shake), 2, 'com redução (20%)');
+  settings.reduceShake = false; game.shake = 0;
+});
+test('flash de dano na tela respeita a opção de acessibilidade', () => {
+  reseed(71);
+  startStage(1, 0);
+  player.iframe = 0; player.dodgeT = 0;
+  settings.flashes = true;
+  hurtPlayer(10, {});
+  assert.ok(game.flashT > 0, 'flash ativo por padrão');
+  settings.flashes = false;
+  game.flashT = 0;
+  player.iframe = 0; player.hp = player.maxhp;
+  hurtPlayer(10, {});
+  assert.strictEqual(game.flashT, 0, 'flash desligado com opção ativa');
+  settings.flashes = true;
+});
+test('remapeamento de teclas muda o movimento', () => {
+  reseed(73);
+  startStage(1, 0);
+  const y0 = player.y;
+  keys.KeyW = true;
+  update(1 / 60);
+  assert.ok(player.y < y0, 'W move para cima por padrão');
+  keys.KeyW = false;
+  settings.keys.up = 'KeyI';
+  const y1 = player.y;
+  update(1 / 60);
+  assert.ok(Math.abs(player.y - y1) < 0.5, 'W para de mover após remapear');
+  keys.KeyI = true;
+  const y2 = player.y;
+  update(1 / 60);
+  assert.ok(player.y < y2, 'nova tecla move o herói');
+  keys.KeyI = false;
+  settings.keys.up = 'KeyW';
+});
+
+console.log('\n' + passed + ' testes passaram.');

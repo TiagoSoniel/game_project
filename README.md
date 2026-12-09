@@ -1,4 +1,4 @@
-# Auto Strike — Protótipo Fase 1-2 (GDD auto-shooter 2D)
+# Auto Strike — Protótipo Fase 1-2 + Meta-Progressão (GDD auto-shooter 2D)
 
 Jogo jogável em arquivo único (`index.html`), HTML5 Canvas + WebAudio, 100% offline.
 Abra `index.html` em qualquer navegador (desktop ou mobile).
@@ -7,8 +7,9 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 - Movimento: WASD/Setas ou joystick virtual (toque na metade esquerda)
 - Disparo: 100% automático (mira no inimigo mais próximo dentro do alcance, com marcador visual)
 - Esquiva: Espaço/Shift ou toque na metade direita (0,22s de invencibilidade, cooldown 1s)
+- Habilidade do herói: E ou botão no canto superior direito
 - Level up: teclas 1/2/3 ou clique na carta
-- M: alternar redução de screen shake (acessibilidade) · R: reiniciar
+- M: alternar redução de screen shake (acessibilidade) · R: voltar ao menu
 
 ## Sistemas implementados (mapeamento no GDD)
 | GDD | Status |
@@ -25,16 +26,91 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 7.7 Anti-monotonia: evento aleatório a cada ~30s (horda, elite, baú, fonte de cura) | ✅ |
 | 7.8 BOSS: 3 fases, 3 ataques telegrafados (rajada, investida, impacto em área), recompensa garantida | ✅ |
 | 8.2 Áudio: WebAudio sintetizado (sem assets) | ✅ |
+| 8.2 / 9.3 Acessibilidade: aba AJUSTES | ✅ Reduzir screen shake (tecla M) · flashes de dano na tela on/off · som on/off · volume 0-100% · vibração on/off · remapeamento de teclas (mover, esquiva, habilidade; setas sempre ativas) · configurações persistem em localStorage |
 | Inimigos: 5 tipos (grunt, atirador, voador, explosivo, elite) | ✅ |
 | Recorde local (localStorage) | ✅ |
 
+## Fase 2 — Progressão permanente (GDD seções 3, 4, 6)
+| GDD | Status |
+|---|---|
+| 3.1 Heróis com mecânica exclusiva (não só atributos) | ✅ BRUTUS (dano por proximidade + escudo na esquiva), SOMBRA (pós-esquiva: crítico garantido + perfuração), VETES (gerenciamento de calor/superaquecimento) |
+| 3.1 Habilidade ativa com cooldown | ✅ Onda de Choque / Golpe Fantasma / Rajada Rápida (tecla E) |
+| 3.2 Nível de herói (XP das runs) + estrelas com shards (elites/boss) | ✅ 1-20, +8%/estrela, traços em 3★ e 5★ |
+| 3.3 Desbloqueio de heróis com moedas | ✅ 1 padrão + 2 desbloqueáveis |
+| 4.1-4.3 Equipamentos: arma + armadura + acessório, 5 raridades, nível (máx. 10×raridade) | ✅ |
+| 4.3 Fusão: 3 itens do mesmo tipo/raridade → 1 superior | ✅ |
+| 4.4 Efeitos comportamentais | ✅ Raro: perfura +1 · Épico: ricocheteia +1 · Lendário: a cada 5 tiros, tiro explosivo · Acessórios condicionais (crítico, ímã, cura a cada 10 abates, escudo abaixo de 30% HP) · Armadura Épica+: -10% dano de projéteis |
+| 4.5 Conjuntos (sets) | ✅ 3 sets temáticos (Caçador, Guardião, Tempestade) em ~60% dos drops; bônus com 2 peças (menor) e 3 peças (maior): Caçador +10% dano / +20% vs elites·BOSS · Guardião +15% HP / -10% dano recebido · Tempestade +10% cadência / +1 salto de raio; conjuntos ativos e marcadores ◆ exibidos no inventário |
+| Evolução de arma (2.5.2) | ✅ Arma Raro+ no nível máx. + 2 Mat. Evo (drop do BOSS) → forma RAILGUN (dano ×1.8, perfura +3) |
+| 6.1 Economia persistente | ✅ Moedas, shards e materiais salvos em localStorage; drops da run entram no inventário ao terminar |
+| Menu de meta-progressão | ✅ Abas JOGAR / HERÓIS / EQUIPAMENTOS (equipar, melhorar, fundir, evoluir) |
+
+## Fase 3 (parcial) — Modo Stage, Eventos e Loja (GDD §5.1, 5.2, 5.3, 6.3, 7.6)
+| GDD | Status |
+|---|---|
+| 5.1 Stage Mode: 8 mapas × 5 fases + BOSS final | ✅ Dificuldade escala por mapa (×1,0 a ×3,8) e por fase |
+| 5.1 Desbloqueio progressivo | ✅ Fase seguinte libera ao completar a atual; mapa seguinte libera ao derrotar o BOSS anterior |
+| 5.1 Sistema de estrelas (1-3★) | ✅ 1★ completar · 2★ HP ≥ 50% · 3★ sem tomar dano |
+| 5.1 Drops | ✅ Escalam com mapa/fase; BOSS garante drop ≥ Raro |
+| 5.2 Endless + rankings | ✅ Desbloqueado ao completar a campanha; salas infinitas de 20s com mapa temático aleatório, +18% de dificuldade por sala, mini-BOSS a cada 10 salas e BOSS completo a cada 25; ranking local persistido (maior sala, maior score, maior combo) exibido no menu e na tela de resultados |
+| 5.2 Sobrevivência clássica | ✅ Mantida no menu (BOSS aos 90s) |
+| 5.3 Eventos semanais (7 tipos) | ✅ Aba EVENTO: Horda Infinita (seg), Caça ao BOSS (ter, rush de 3 BOSSes), Corrida contra o Tempo (qua), Sem Dano (qui), Sniper (sex, alcance +80%), Caos (sáb, inimigos aleatórios), Recompensa Dupla (dom) — 4 dificuldades (Fácil a Nightmare, recompensa ×1,0 a ×3,5), marcos com bônus de moedas e recorde local por evento/dificuldade |
+| 6.3 Loja in-game | ✅ Aba LOJA: rotação diária determinística de 3 ofertas com desconto (materiais, shards, equipamentos garantidos), compra única por dia, renovada automaticamente |
+| 7.3 Tutorial interativo | ✅ 6 passos guiados (movimento, tiro automático, esquiva, coleta, level up, habilidade [E]) com banner no HUD, ~2 min; recompensa: 1 arma Uncommon + 100 moedas; botão no menu até concluir (uma vez só) |
+| 6.5 Diárias + missões | ✅ Aba LOJA: recompensa diária de login (50 moedas + 25/streak até 7 + 1 Mat.Evo, com streak que zera em dia pulado); 3 missões diárias com rotação determinística (abates, moedas, BOSS, combo, salas Endless, estágios, sem dano) com barra de progresso e resgate; missão semanal "complete 5 estágios → 1 arma Épica garantida" |
+| 7.2 Livro de inimigos | ✅ Aba BESTIÁRIO: abates por tipo registrados automaticamente (6 entradas, incluindo BOSS); entradas bloqueadas (\"???\") até o primeiro abate, com fraqueza e recompensas |
+| 7.2 Conquistas | ✅ Aba CONQUISTAS: 10 metas de longo prazo (abates, BOSSes, combo x50, estrelas, moedas, arsenal) com recompensas (moedas, shards, Mat.Evo); desbloqueio automático no fim da run e no boot; destaque na tela de resultados |
+| 7.6 Curva de dificuldade | ✅ Primeiro mapa = tutorial estendido; inimigos novos aparecem conforme tempo×dificuldade |
+
+## Balanceamento (GDD §7.6)
+- BOSS escala com o mapa/fase (HP × `stageDiff`) e com BOSSes derrotados no modo Sobrevivência (+60% por abate)
+- Ataques do BOSS telegrafados e justos: rajada radial (dano 8, projéteis 200 px/s), investida (15), impacto em área (18)
+- Economia escala com o mapa: moedas ×(1 + 0,3·(mapa−1)); bônus de fase vai para as moedas da run (30·mapa + 15·fase)
+- Curva validada por simulação headless: fase 1-1 é vencível sem upgrades, e o desgaste/desafio cresce até o mapa 8
+
+## Testes / Verificação
+
+```bash
+node tests/run.js
+```
+
+Bateria headless (sem dependências): monta um bundle temporário com stubs de DOM + RNG determinístico
+(LCG, seed fixa) + código do jogo + asserções, e roda tudo com `node`.
+
+51 testes em 12 grupos:
+- **Itens**: arma inicial, raridade→dano, custo de upgrade, nível máx 10×raridade, fusão, evolução
+- **Heróis**: escala de HP/dano, mecânica do Assassino (pós-esquiva), superaquecimento do Atirador
+- **Level up**: 3 escolhas, limite de 6 slots, cartas de fallback quando tudo está no máximo
+- **Campanha**: desbloqueio de fases/mapas, estrelas, BOSS libera mapa, BOSS escala com dificuldade
+- **Economia + balanceamento**: persistência fim de run, upgrades KPI, inventário, e simulações
+  `simStage()` (dt = 1/60) que validam a curva de dificuldade e o TTK do BOSS com build de meio de jogo
+- **Eventos + Loja**: cobertura dos 7 dias, rotação diária e compra única da loja,
+  simulações `simEvent()` (boss rush de 3 BOSSes, falha no Sem Dano, drops dobrados,
+  recompensa escalando com dificuldade, inimigos mais fortes no Nightmare)
+- **Tutorial**: sequência completa dos 6 passos interativos até a recompensa
+  (arma Uncommon + 100 moedas) e ausência de spawner fora dos passos
+- **Endless**: desbloqueio pela campanha, avanço de salas com limpeza, mini-BOSS/BOSS
+  nas salas 10/25, dificuldade escalando e rankings locais (sala, score, combo)
+- **Conquistas + Bestiário**: registro de abates por tipo (incl. BOSS), desbloqueio de
+  conquistas com recompensa, sem duplicação, e persistência do maior combo
+- **Diárias + Missões**: streak de login com reset por dia pulado, rotação determinística
+  das missões, progresso rastreado no fim da run (soma e máximo) e resgates únicos
+- **Conjuntos**: drops atribuem set válido, detecção de 2 peças, bônus de 2 peças dos
+  3 sets (dano/HP/cadência), +20% de dano em elite/BOSS com 3 peças do Caçador,
+  sets mistos não ativam bônus e integridade dos dados dos sets
+- **Acessibilidade**: persistência das configurações (com teclas padrão mescladas),
+  screen shake reduzido em 80%, flash de dano respeitando a opção on/off e
+  remapeamento de teclas alterando o movimento em tempo real
+
 ## Fora do escopo desta fase
-Progressão permanente (heróis/estrelas/equipamentos), modos Stage/Endless/Eventos,
-loja/inventário, tutorial — planejados para Fase 2-3 conforme roadmap do GDD.
+Refino de atributos, rankings online (servidor) e coop —
+planejados para as próximas fases conforme roadmap do GDD (rankings locais já implementados no Endless).
 
 ## Estrutura do código (espelha a seção 9.2)
 - `/Core`: loop, resize, input (teclado + touch), AudioManager (síntese), estado global
+- `/Progression`: meta persistente (localStorage), heróis, equipamentos (raridade/nível/fusão/evolução), inventário, progresso da campanha
 - `/Combat`: AutoAimSystem, WeaponSystem, ProjectileSystem (perfuração/ricochete/explosão/veneno/congelamento/raio), DamageSystem (crítico, combo), ComboSystem
 - `/Run`: LevelUpSystem (cartas), SynergySystem, spawner de estágio + eventos aleatórios, BossSystem (fases + telegraphs)
-- `/Data`: SKILLS, ENEMY_DEFS, MILESTONES
-- `/UI`: HUD, LevelUpPopup, ResultsScreen, menu
+- `/Modes`: StageMode (campanha com estrelas/checkpoints), modo Sobrevivência
+- `/Data`: SKILLS, HEROES, RARITIES, MAPS, ENEMY_DEFS, MILESTONES
+- `/UI`: HUD (com calor e habilidade), LevelUpPopup, ResultsScreen, menu de meta-progressão + seletor de mapas/fases
