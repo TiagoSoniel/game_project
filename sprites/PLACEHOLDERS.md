@@ -1,0 +1,20 @@
+# Sprites placeholder gerados por IA (Black Forest)
+
+Baixe as imagens, remova o fundo branco (deixe transparente), converta para
+PNG e salve nesta pasta com o nome indicado. Enquanto o PNG não existir, o
+jogo usa o desenho vetorial.
+
+| Nome do arquivo | Sprite | URL |
+|---|---|---|
+| `hero_brutus.png` | Herói tanque (Brutus) | https://mistralaiblackforestprod.blob.core.windows.net/images/blackforest/d7bf/405a/-5e3/7-4ad2-b530-bf9ee76805e3/image.jpg?se=2026-12-10T19%3A29%3A51Z&sp=r&sv=2026-02-06&sr=b&skoid=8aae9820-8683-45ec-b557-e441def5aa94&skt=2026-12-10T18%3A29%3A51Z&ske=2026-12-10T19%3A29%3A51Z&sks=b&skv=2026-02-06&sig=Dz/D5TfGAZlE5p8KDnDt3Smp%2BT8%2BvhwK5PkiOcfugLo%3D |
+| `hero_sombra.png` | Heroína assassina (Sombra) | https://mistralaiblackforestprod.blob.core.windows.net/images/blackforest/70a4/1c8b/-4a3/1-4f17-9cb4-d13562447491/image.jpg?se=2026-12-10T19%3A30%3A19Z&sp=r&sv=2026-02-06&sr=b&skoid=8aae9820-8683-45ec-b557-e441def5aa94&skt=2026-12-10T18%3A30%3A19Z&ske=2026-12-10T19%3A30%3A19Z&sks=b&skv=2026-02-06&sig=w0xeGNJVRJfpaXkNKaQPPcD4CkN5Ew9VLqbgbWZ2kbk%3D |
+| `e_grunt.png` | Slime alienígena (comum) | https://mistralaiblackforestprod.blob.core.windows.net/images/blackforest/fa13/5535/-8dc/d-4242-9656-a30f274c9235/image.jpg?se=2026-12-10T19%3A30%3A25Z&sp=r&sv=2026-02-06&sr=b&skoid=8aae9820-8683-45ec-b557-e441def5aa94&skt=2026-12-10T18%3A30%3A25Z&ske=2026-12-10T19%3A30%3A25Z&sks=b&skv=2026-02-06&sig=A1yuWiCiracIjLX8tuofwgI%2BdQ5LQqMYE59bqj%2BMjFA%3D |
+| `e_shooter.png` | Olho flutuante (atirador) | https://mistralaiblackforestprod.blob.core.windows.net/images/blackforest/418a/188d/-ddb/a-4ab6-ba68-4fb30180d430/image.jpg?se=2026-12-10T19%3A32%3A14Z&sp=r&sv=2026-02-06&sr=b&skoid=8aae9820-8683-45ec-b557-e441def5aa94&skt=2026-12-10T18%3A32%3A14Z&ske=2026-12-10T19%3A32%3A14Z&sks=b&skv=2026-02-06&sig=8X35QDzOzTM/%2BAhKdbSUkQDs0y%2Bd678ZnblsEIdiEgM%3D |
+| `e_flyer.png` | Morcego azul (voador) | https://mistralaiblackforestprod.blob.core.windows.net/images/blackforest/669c/9245/-f77/c-4ad5-a4ec-b8607351ede3/image.jpg?se=2026-12-10T19%3A32%3A14Z&sp=r&sv=2026-02-06&sr=b&skoid=8aae9820-8683-45ec-b557-e441def5aa94&skt=2026-12-10T18%3A32%3A14Z&ske=2026-12-10T19%3A32%3A14Z&sks=b&skv=2026-02-06&sig=3J%2B8TK8YvmqkD7pwvnI8rq7%2BngwXXWIb2sERfFDJYPE%3D |
+| `e_exploder.png` | Diabrete-bomba (explodidor) | https://mistralaiblackforestprod.blob.core.windows.net/images/blackforest/ed60/e5aa/-c63/1-4876-8ad9-7f9332169d4f/image.jpg?se=2026-12-10T19%3A32%3A23Z&sp=r&sv=2026-02-06&sr=b&skoid=8aae9820-8683-45ec-b557-e441def5aa94&skt=2026-12-10T18%3A32%3A23Z&ske=2026-12-10T19%3A32%3A23Z&sks=b&skv=2026-02-06&sig=%2BEBN8BhHt9YtjlwitZ73uIP3ycd/dRpjuUsnaP1PQkE%3D |
+| `e_elite.png` | Cíclope bruto (elite) | https://mistralaiblackforestprod.blob.core.windows.net/images/blackforest/9e46/adc1/-84c/5-4a55-9ba1-a6c1a1b0a735/image.jpg?se=2026-12-10T19%3A32%3A23Z&sp=r&sv=2026-02-06&sr=b&skoid=8aae9820-8683-45ec-b557-e441def5aa94&skt=2026-12-10T18%3A32%3A23Z&ske=2026-12-10T19%3A32%3A23Z&sks=b&skv=2026-02-06&sig=R5dtay7I9Ic3CF//4cxKxEhUiEQok%2Bv9rkiG8pMfNME%3D |
+| `boss.png` | BOSS de caveira | https://mistralaiblackforestprod.blob.core.windows.net/images/blackforest/f0f7/9ae6/-f96/c-461c-b25b-3fb0bc79c096/image.jpg?se=2026-12-10T19%3A32%3A30Z&sp=r&sv=2026-02-06&sr=b&skoid=8aae9820-8683-45ec-b557-e441def5aa94&skt=2026-12-10T18%3A32%3A30Z&ske=2026-12-10T19%3A32%3A30Z&sks=b&skv=2026-02-06&sig=ut6C1Y1AMiPiw7biMk07/lIb9vxBIsPe%2Bm8I7fkNHVU%3D |
+| `miniboss.png` | Orc bruto (mini-BOSS) | https://mistralaiblackforestprod.blob.core.windows.net/images/blackforest/8ffb/cdd6/-ddc/3-4d27-9fec-e2165e31173f/image.jpg?se=2026-12-10T19%3A32%3A30Z&sp=r&sv=2026-02-06&sr=b&skoid=8aae9820-8683-45ec-b557-e441def5aa94&skt=2026-12-10T18%3A32%3A30Z&ske=2026-12-10T19%3A32%3A30Z&sks=b&skv=2026-02-06&sig=gsxoHj/K9KfYrQ1B/rfS%2B6VH4tzQEiyyFpZ753WKPbc%3D |
+
+As imagens são geradas viradas para a esquerda (inimigos) ou direita (heróis);
+o jogo espelha automaticamente conforme a direção do movimento/alvo.

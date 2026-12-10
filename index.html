@@ -2624,12 +2624,12 @@ function spriteImg(key){
   return null;
 }
 function spriteFor(key){ return spriteImg(key) || (/_\d+$/.test(key) ? spriteImg(key.replace(/_\d+$/, '')) : null); }
-function drawSpriteImg(key, x, y, h, bottom){
+function drawSpriteImg(key, x, y, h, bottom, flip){
   const img = spriteFor(key);
   if (!img) return false;
-  const w = h * img.width / img.height;
-  if (bottom) ctx.drawImage(img, x - w / 2, y - h, w, h);
-  else ctx.drawImage(img, x - w / 2, y - h / 2, w, h);
+  const w = h * img.width / img.height, top = bottom ? y - h : y - h / 2;
+  if (flip) { ctx.save(); ctx.translate(x, 0); ctx.scale(-1, 1); ctx.drawImage(img, -w / 2, top, w, h); ctx.restore(); }
+  else ctx.drawImage(img, x - w / 2, top, w, h);
   return true;
 }
 function drawPlayer(){
@@ -2639,7 +2639,7 @@ function drawPlayer(){
   if (p.dodgeT > 0 || p.iframe > 0) ctx.globalAlpha = 0.45 + 0.3 * Math.sin(game.time * 40);
   // Sprite PNG (se existir) ou figura vetorial — ambos ancorados na base do colisor (y + r)
   const sc = heroScale();
-  if (!drawSpriteImg('hero_' + meta.selHero, p.x, p.y + p.r, 33.5 * sc, true))
+  if (!drawSpriteImg('hero_' + meta.selHero, p.x, p.y + p.r, 33.5 * sc, true, (p.face || 1) < 0))
     drawHeroFigure(p.x, p.y + p.r - 16 * sc, sc, meta.selHero, p.face || 1, p.moving && p.onGround ? game.time * 13 : 0, !p.onGround);
   ctx.globalAlpha = 1;
   if (p.shield > 0) {
@@ -2657,7 +2657,7 @@ function drawEnemy(e){
     if (e.kind !== 'flyer') vy = y0 - (vr - r0);
   }
   const key = (e.isBoss ? 'boss' : e.isMini ? 'miniboss' : 'e_' + e.type) + '_' + themeIdx();
-  if (!drawSpriteImg(key, e.x, vy, vr * 2.2, e.kind !== 'flyer')) {
+  if (!drawSpriteImg(key, e.x, vy, vr * 2.2, e.kind !== 'flyer', player.x >= e.x)) {
     e.r = vr;
     if (!e.isBoss && !e.isMini && e.kind !== 'flyer') e.y = vy;
     drawEnemyBody(e);
