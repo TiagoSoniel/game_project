@@ -285,7 +285,7 @@ function defaultMeta(){
               vetes:  { unlocked: false, level: 1, xp: 0, stars: 0 } },
     inv: [], eq: { weapon: null, armor: null, acc: null }, eventBest: {}, tutorialDone: false,
     rankings: { rooms: 0, score: 0, combo: 0 },
-    bestiary: {}, achv: {}, stats: { runs: 0, bestCombo: 0 } };
+    bestiary: {}, achv: {}, stats: { runs: 0, bestCombo: 0 }, talents: {} };
   m.eq.weapon = makeItem('weapon', 0);
   return m;
 }
@@ -302,10 +302,37 @@ function loadMeta(){
       if (!meta.bestiary) meta.bestiary = {};
       if (!meta.achv) meta.achv = {};
       if (!meta.stats) meta.stats = { runs: 0, bestCombo: 0 };
+      if (!meta.talents) meta.talents = {};
       return;
     }
   } catch (e) {}
   meta = defaultMeta(); saveMeta();
+}
+
+// Árvore de habilidades: aprimoramentos permanentes para todos os heróis (GDD 7.1)
+const TALENTS = [
+  { id: 'theal', name: 'Poder de Cura',    desc: l => 'Cura ao matar +2% do HP máx. por nível (atual: +' + 2 * l + '%).',        max: 5, cost: 150, step: 150, req: null,   gx: 0, gy: 1, col: '#5bff8a', icon: 'heart' },
+  { id: 'tdmg',  name: 'Dano de Tiro',     desc: l => '+5% de dano de tiro por nível (atual: +' + 5 * l + '%).',                 max: 5, cost: 200, step: 200, req: 'theal', gx: 1, gy: 1, col: '#ff6b57', icon: 'sword' },
+  { id: 'trate', name: 'Cadência de Tiro', desc: l => 'Aumenta a cadência de tiro +' + 5 * l + '%.',                              max: 5, cost: 180, step: 180, req: 'tdmg',  gx: 2, gy: 1, col: '#ffb03d', icon: 'bolt' },
+  { id: 'thp',   name: 'Vida Máxima',      desc: l => '+8% de HP máximo por nível (atual: +' + 8 * l + '%).',                    max: 5, cost: 200, step: 200, req: 'trate', gx: 3, gy: 1, col: '#ff5b9b', icon: 'plus' },
+  { id: 'tarm',  name: 'Blindagem',        desc: l => 'Reduz o dano recebido em ' + 3 * l + '%.',                                 max: 3, cost: 250, step: 250, req: 'thp',   gx: 4, gy: 1, col: '#5bc8ff', icon: 'shield' },
+  { id: 'tspd',  name: 'Velocidade',       desc: l => '+4% de velocidade de movimento por nível (atual: +' + 4 * l + '%).',      max: 3, cost: 150, step: 150, req: 'tdmg',  gx: 2, gy: 0, col: '#4de3ff', icon: 'boot' },
+  { id: 'tcrit', name: 'Precisão',         desc: l => '+4% de chance de crítico por nível (atual: +' + 4 * l + '%).',            max: 3, cost: 300, step: 300, req: 'tspd',  gx: 3, gy: 0, col: '#c05bff', icon: 'cross' },
+  { id: 'tmag',  name: 'Ímã de Coleta',    desc: l => '+15% de raio de coleta por nível (atual: +' + 15 * l + '%).',             max: 3, cost: 120, step: 120, req: 'trate', gx: 2, gy: 2, col: '#ffd45b', icon: 'magnet' },
+  { id: 'tluck', name: 'Sorte',            desc: l => '+5% de chance de moedas e drops por nível (atual: +' + 5 * l + '%).',     max: 3, cost: 250, step: 250, req: 'tmag',  gx: 3, gy: 2, col: '#e8ff5b', icon: 'star' },
+  { id: 'tshl',  name: 'Escudo Inicial',   desc: l => 'Começa a run com escudo de ' + 6 * l + '% do HP máximo.',                  max: 3, cost: 300, step: 300, req: 'tluck', gx: 4, gy: 2, col: '#7ec0ee', icon: 'shield2' },
+];
+const TALENT_EDGES = [['theal','tdmg'],['tdmg','trate'],['trate','thp'],['thp','tarm'],['tdmg','tspd'],['tspd','tcrit'],['trate','tmag'],['tmag','tluck'],['tluck','tshl']];
+function talentLv(id){ return (meta.talents && meta.talents[id]) || 0; }
+function talentCost(t){ return t.cost + talentLv(t.id) * t.step; }
+function talentAvail(t){ return !t.req || talentLv(t.req) > 0; }
+function buyTalent(id){
+  const t = TALENTS.find(x => x.id === id);
+  if (!t || !talentAvail(t) || talentLv(id) >= t.max || meta.coins < talentCost(t)) return false;
+  meta.coins -= talentCost(t);
+  meta.talents[id] = talentLv(id) + 1;
+  saveMeta();
+  return true;
 }
 
 // ---------------------------------------------------------------- /Data ----
@@ -666,10 +693,18 @@ function recalcStats(){
   if (meta.selHero === 'brutus') s.shieldPct = Math.max(s.shieldPct, 0.25);
   s.magnet = 110 * (1 + 0.35 * L('magnet'));
   s.luck = 0.10 * L('luck');
-  player.speed = heroDef().spd * (1 + 0.08 * L('speed'));
+  s.dmg *= 1 + 0.05 * talentLv('tdmg');
+  s.atkspd *= 1 + 0.05 * talentLv('trate');
+  s.crit += 0.04 * talentLv('tcrit');
+  s.magnet *= 1 + 0.15 * talentLv('tmag');
+  s.luck += 0.05 * talentLv('tluck');
+  s.armor -= 0.03 * talentLv('tarm');
+  s.healKill += 0.02 * talentLv('theal');
+  s.shieldPct += 0.06 * talentLv('tshl');
+  player.speed = heroDef().spd * (1 + 0.08 * L('speed')) * (1 + 0.04 * talentLv('tspd'));
   player.maxDodge = 1 + L('dodge') + (meta.selHero === 'brutus' && hero().stars >= 5 ? 1 : 0);
   player.heatMax = 10 + (meta.selHero === 'vetes' && hero().stars >= 3 ? 3 : 0);
-  const newMax = Math.round((heroHp() + itemHp(a)) * (act && act.id === 'guardiao' ? 1.15 : 1));
+  const newMax = Math.round((heroHp() + itemHp(a)) * (act && act.id === 'guardiao' ? 1.15 : 1) * (1 + 0.08 * talentLv('thp')));
   const diff = newMax - player.maxhp;
   player.maxhp = newMax;
   if (diff > 0) player.hp += diff;
@@ -2682,22 +2717,24 @@ function drawMetaMenu(){
   ctx.textAlign = 'left';
 
   // Abas
-  const tabs = [['play', 'JOGAR'], ['stage', 'STAGE'], ['heroes', 'HERÓIS'], ['gear', 'EQUIP'], ['event', 'EVENTO'], ['shop', 'LOJA'], ['book', 'BESTIÁRIO'], ['achv', 'CONQUISTAS'], ['config', 'AJUSTES']];
+  const tabs = [['play', 'JOGAR'], ['stage', 'STAGE'], ['tree', 'ÁRVORE'], ['heroes', 'HERÓIS'], ['gear', 'EQUIP'], ['event', 'EVENTO'], ['shop', 'LOJA'], ['book', 'BESTIÁRIO'], ['achv', 'CONQUISTAS'], ['config', 'AJUSTES']];
+  const tw = Math.min(88, (W - 40 - tabs.length * 6) / tabs.length);
   let tx = 20;
   for (const [id, label] of tabs) {
     const active = meta.tab === id;
     ctx.fillStyle = active ? '#4de3ff' : 'rgba(255,255,255,0.08)';
-    ctx.fillRect(tx, 64, 88, 34);
+    ctx.fillRect(tx, 64, tw, 34);
     ctx.fillStyle = active ? '#0b0e1a' : '#9fb0d0';
     ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
-    ctx.fillText(label, tx + 44, 85);
-    uiRects.push({ x: tx, y: 64, w: 88, h: 34, fn: () => { meta.tab = id; saveMeta(); } });
-    tx += 94;
+    ctx.fillText(label, tx + tw / 2, 85);
+    uiRects.push({ x: tx, y: 64, w: tw, h: 34, fn: () => { meta.tab = id; saveMeta(); } });
+    tx += tw + 6;
   }
   ctx.textAlign = 'left';
 
   if (meta.tab === 'play') drawTabPlay();
   else if (meta.tab === 'stage') drawTabStage();
+  else if (meta.tab === 'tree') drawTabTree();
   else if (meta.tab === 'heroes') drawTabHeroes();
   else if (meta.tab === 'event') drawTabEvent();
   else if (meta.tab === 'shop') drawTabShop();
@@ -2782,6 +2819,146 @@ function drawTabStage(){
   ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
   ctx.fillText('Estrelas: ' + totalStars + '/' + (MAPS.length * STAGES_PER_MAP * 3) + ' · Derrote o BOSS de um mapa para desbloquear o próximo', W / 2, H - 24);
   ctx.textAlign = 'left';
+}
+
+// Árvore de habilidades (aba inicial, referência Autogun Heroes)
+function drawTalentIcon(x, y, r, icon){
+  ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  switch (icon) {
+    case 'heart':
+      ctx.moveTo(x, y + r * 0.75);
+      ctx.bezierCurveTo(x - r * 1.1, y - r * 0.1, x - r * 0.55, y - r * 0.95, x, y - r * 0.3);
+      ctx.bezierCurveTo(x + r * 0.55, y - r * 0.95, x + r * 1.1, y - r * 0.1, x, y + r * 0.75);
+      ctx.fill();
+      break;
+    case 'sword':
+      ctx.moveTo(x - r * 0.6, y + r * 0.6); ctx.lineTo(x + r * 0.55, y - r * 0.55);
+      ctx.moveTo(x + r * 0.15, y - r * 0.75); ctx.lineTo(x + r * 0.75, y - r * 0.15);
+      ctx.moveTo(x - r * 0.85, y + r * 0.25); ctx.lineTo(x - r * 0.25, y + r * 0.85);
+      ctx.stroke();
+      break;
+    case 'bolt':
+      ctx.moveTo(x + r * 0.25, y - r * 0.85); ctx.lineTo(x - r * 0.45, y + r * 0.1); ctx.lineTo(x + r * 0.05, y + r * 0.1); ctx.lineTo(x - r * 0.25, y + r * 0.85); ctx.lineTo(x + r * 0.5, y - r * 0.1); ctx.lineTo(x + r * 0.05, y - r * 0.1);
+      ctx.closePath(); ctx.fill();
+      break;
+    case 'plus':
+      ctx.fillRect(x - r * 0.22, y - r * 0.75, r * 0.44, r * 1.5);
+      ctx.fillRect(x - r * 0.75, y - r * 0.22, r * 1.5, r * 0.44);
+      break;
+    case 'shield':
+    case 'shield2':
+      ctx.moveTo(x, y - r * 0.8);
+      ctx.lineTo(x + r * 0.65, y - r * 0.5); ctx.lineTo(x + r * 0.65, y + r * 0.15);
+      ctx.quadraticCurveTo(x + r * 0.6, y + r * 0.7, x, y + r * 0.85);
+      ctx.quadraticCurveTo(x - r * 0.6, y + r * 0.7, x - r * 0.65, y + r * 0.15);
+      ctx.lineTo(x - r * 0.65, y - r * 0.5);
+      ctx.closePath(); ctx.stroke();
+      if (icon === 'shield2') { ctx.beginPath(); ctx.moveTo(x, y - r * 0.8); ctx.lineTo(x, y + r * 0.85); ctx.stroke(); }
+      break;
+    case 'boot':
+      ctx.moveTo(x - r * 0.7, y + r * 0.45); ctx.lineTo(x, y - r * 0.45); ctx.lineTo(x, y + r * 0.05); ctx.lineTo(x + r * 0.7, y - r * 0.45);
+      ctx.stroke();
+      break;
+    case 'cross':
+      ctx.arc(x, y, r * 0.55, 0, TAU); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x, y - r * 0.9); ctx.lineTo(x, y - r * 0.3); ctx.moveTo(x, y + r * 0.3); ctx.lineTo(x, y + r * 0.9);
+      ctx.moveTo(x - r * 0.9, y); ctx.lineTo(x - r * 0.3, y); ctx.moveTo(x + r * 0.3, y); ctx.lineTo(x + r * 0.9, y);
+      ctx.stroke();
+      break;
+    case 'magnet':
+      ctx.arc(x, y, r * 0.6, Math.PI, TAU);
+      ctx.moveTo(x - r * 0.6, y); ctx.lineTo(x - r * 0.6, y + r * 0.55);
+      ctx.moveTo(x + r * 0.6, y); ctx.lineTo(x + r * 0.6, y + r * 0.55);
+      ctx.stroke();
+      ctx.fillRect(x - r * 0.75, y + r * 0.4, r * 0.34, r * 0.3);
+      ctx.fillRect(x + r * 0.41, y + r * 0.4, r * 0.34, r * 0.3);
+      break;
+    case 'star': {
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.42 : r * 0.9;
+        if (i === 0) ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+        else ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+      }
+      ctx.closePath(); ctx.fill();
+      break;
+    }
+  }
+}
+function talentNodePos(t){
+  const px = 90 + t.gx * ((W - 220) / 4), py = 182 + t.gy * 116;
+  return { x: px, y: py };
+}
+function drawTabTree(){
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 20px monospace'; ctx.textAlign = 'left';
+  ctx.fillText('ÁRVORE DE HABILIDADES', 20, 138);
+  ctx.fillStyle = '#9fb0d0'; ctx.font = '10px monospace';
+  ctx.fillText('APRIMORAMENTOS SÃO PERMANENTES PARA TODOS OS HERÓIS', 20, 154);
+  const NS = 56;
+  for (const [a, b] of TALENT_EDGES) {
+    const ta = TALENTS.find(t => t.id === a), tb = TALENTS.find(t => t.id === b);
+    const pa = talentNodePos(ta), pb = talentNodePos(tb);
+    const on = talentLv(b) > 0;
+    ctx.strokeStyle = on ? 'rgba(126,192,238,0.85)' : 'rgba(126,192,238,0.28)';
+    ctx.lineWidth = on ? 3 : 1.6;
+    ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+  }
+  if (!meta.tabTalent) meta.tabTalent = 'theal';
+  for (const t of TALENTS) {
+    const { x, y } = talentNodePos(t);
+    const lv = talentLv(t.id), avail = talentAvail(t), sel = meta.tabTalent === t.id;
+    ctx.fillStyle = !avail ? '#232838' : lv > 0 ? 'rgba(126,192,238,0.14)' : 'rgba(255,255,255,0.05)';
+    roundRect(x - NS / 2, y - NS / 2, NS, NS, 12); ctx.fill();
+    ctx.strokeStyle = !avail ? '#3a4260' : lv > 0 ? t.col : avail && sel ? '#5bff8a' : '#7ec0ee';
+    ctx.lineWidth = sel ? 3 : 2;
+    roundRect(x - NS / 2, y - NS / 2, NS, NS, 12); ctx.stroke();
+    if (sel) {
+      ctx.strokeStyle = 'rgba(91,255,138,0.45)'; ctx.lineWidth = 1.5;
+      roundRect(x - NS / 2 - 4, y - NS / 2 - 4, NS + 8, NS + 8, 14); ctx.stroke();
+    }
+    ctx.globalAlpha = avail ? 1 : 0.35;
+    drawTalentIcon(x, y, 15, t.icon);
+    ctx.globalAlpha = 1;
+    if (lv > 0) {
+      ctx.fillStyle = '#2e5c8a';
+      ctx.beginPath(); ctx.arc(x + NS / 2 - 2, y + NS / 2 - 2, 10, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#bfe3ff'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
+      ctx.fillText('' + lv, x + NS / 2 - 2, y + NS / 2 + 4);
+      ctx.textAlign = 'left';
+    }
+    if (sel && avail && lv < t.max) {
+      const bw = 86, bh = 22, bx = x - bw / 2, by = y - NS / 2 - 32;
+      ctx.fillStyle = '#3ddb64';
+      roundRect(bx, by, bw, bh, 11); ctx.fill();
+      ctx.fillStyle = '#08300f'; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
+      ctx.fillText('COMPRAR', x, by + 15);
+      ctx.textAlign = 'left';
+    }
+  }
+  const sel = TALENTS.find(t => t.id === meta.tabTalent) || TALENTS[0];
+  const lv = talentLv(sel.id), avail = talentAvail(sel), cost = talentCost(sel);
+  const py0 = H - 118;
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  roundRect(20, py0, W - 40, 100, 10); ctx.fill();
+  ctx.strokeStyle = avail && lv < sel.max ? '#3ddb64' : '#2a3552'; ctx.lineWidth = 2;
+  roundRect(20, py0, W - 40, 100, 10); ctx.stroke();
+  ctx.fillStyle = 'rgba(126,192,238,0.14)';
+  roundRect(36, py0 + 20, 60, 60, 12); ctx.fill();
+  ctx.strokeStyle = sel.col; ctx.lineWidth = 2;
+  roundRect(36, py0 + 20, 60, 60, 12); ctx.stroke();
+  drawTalentIcon(66, py0 + 50, 16, sel.icon);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 15px monospace';
+  ctx.fillText(sel.name, 112, py0 + 30);
+  ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace';
+  wrapText(sel.desc(lv), 112, py0 + 50, W - 320, 14);
+  ctx.fillStyle = '#ffd45b'; ctx.font = 'bold 12px monospace';
+  ctx.fillText('Nível ' + lv + '/' + sel.max + (avail ? '' : '  ·  Requer ' + (TALENTS.find(t => t.id === sel.req) || {}).name), 112, py0 + 88);
+  const canBuy = avail && lv < sel.max && meta.coins >= cost;
+  uiBtn(W - 150, py0 + 20, 110, 36, canBuy ? 'COMPRAR  ' + cost : lv >= sel.max ? 'MÁXIMO' : 'MOEDAS: ' + cost, canBuy ? () => buyTalent(sel.id) : null, canBuy ? '#3ddb64' : null, !canBuy);
+  ctx.fillStyle = '#ffd45b'; ctx.font = 'bold 11px monospace';
+  ctx.fillText('Moedas: ' + meta.coins, W - 150, py0 + 78);
 }
 
 function drawTabEvent(){

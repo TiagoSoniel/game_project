@@ -762,3 +762,66 @@ test('inimigos terrestres param na parede (cobertura)', () => {
 });
 
 console.log('\n' + passed + ' testes passaram.');
+
+console.log('\n— Árvore de habilidades —');
+test('meta persiste estrutura de talentos', () => {
+  assert.ok(meta.talents && typeof meta.talents === 'object');
+  assert.strictEqual(TALENTS.length, 10);
+  assert.strictEqual(TALENTS.filter(t => !t.req).length, 1, 'apenas a raiz não tem pré-requisito');
+});
+test('compra de talento deduz moedas e sobe nível', () => {
+  meta.talents = {};
+  meta.coins = 1000;
+  const t = TALENTS.find(x => x.id === 'theal');
+  const before = meta.coins;
+  assert.ok(buyTalent('theal'));
+  assert.strictEqual(talentLv('theal'), 1);
+  assert.strictEqual(meta.coins, before - t.cost);
+  assert.ok(talentCost(t) > t.cost, 'próximo nível custa mais');
+});
+test('não compra sem moedas, no máximo ou sem pré-requisito', () => {
+  meta.talents = {};
+  meta.coins = 0;
+  assert.ok(!buyTalent('theal'), 'sem moedas');
+  meta.coins = 100000;
+  const t = TALENTS.find(x => x.id === 'tdmg');
+  assert.ok(!buyTalent('tdmg'), 'pré-requisito não cumprido');
+  meta.talents = { theal: 5, tdmg: t.max };
+  assert.ok(!buyTalent('tdmg'), 'nível máximo');
+  meta.talents = {};
+});
+test('talentos aplicam efeitos nas estatísticas', () => {
+  reseed(21);
+  meta.talents = {};
+  startStage(1, 0);
+  const base = player.stats;
+  const baseDmg = base.dmg, baseHp = player.maxhp, baseSpeed = player.speed;
+  const baseAtk = base.atkspd, baseCrit = base.crit, baseMagnet = base.magnet;
+  recalcStats();
+  meta.talents = { tdmg: 2, thp: 2, tspd: 2, trate: 2, tcrit: 2, tmag: 2, theal: 2, tshl: 2, tarm: 2, tluck: 2 };
+  recalcStats();
+  assert.ok(player.stats.dmg > baseDmg * 1.09, 'dano aumentado');
+  assert.ok(player.maxhp > baseHp * 1.15, 'HP máximo aumentado');
+  assert.ok(player.speed > baseSpeed * 1.07, 'velocidade aumentada');
+  assert.ok(player.stats.atkspd > baseAtk * 1.09, 'cadência aumentada');
+  assert.ok(player.stats.crit > baseCrit + 0.07, 'crítico aumentado');
+  assert.ok(player.stats.magnet > baseMagnet * 1.29, 'ímã aumentado');
+  assert.ok(player.stats.healKill >= 0.04, 'cura ao matar adicionada');
+  assert.ok(player.stats.shieldPct > 0.05, 'escudo inicial adicionado');
+  assert.ok(player.stats.armor < 1, 'redução de dano aplicada');
+  assert.ok(player.stats.luck > 0.09, 'sorte adicionada');
+  meta.talents = {};
+  recalcStats();
+});
+test('árvore renderiza na aba sem erros', () => {
+  reseed(23);
+  meta.tab = 'tree';
+  meta.tabTalent = 'theal';
+  meta.coins = 500;
+  render();
+  meta.tabTalent = 'trate';
+  meta.talents = { theal: 2, tdmg: 1 };
+  render();
+  meta.talents = {};
+  meta.tab = 'play';
+});

@@ -19,7 +19,9 @@ const prelude = `
 // ---- Stubs de DOM/ambiente (o jogo roda headless) ----
 const noop = () => {};
 const ctxStub = new Proxy({}, {
-  get: (t, p) => (p === 'measureText' ? () => ({ width: 10 }) : noop),
+  get: (t, p) => (p === 'measureText' ? () => ({ width: 10 })
+    : (p === 'createLinearGradient' || p === 'createRadialGradient' || p === 'createPattern') ? () => ({ addColorStop: noop })
+    : noop),
   set: () => true,
 });
 const canvas = { getContext: () => ctxStub, width: 0, height: 0, addEventListener: noop };
