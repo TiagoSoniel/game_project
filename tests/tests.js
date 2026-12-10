@@ -1055,3 +1055,16 @@ test('aba EQUIP renderiza tipos e bônus de raridade sem erros', () => {
   meta.selItem = null;
   meta.tab = 'play';
 });
+
+test('arma equipada aparece no personagem em jogo com design por tipo', () => {
+  reseed(83);
+  startStage(1, 0);
+  meta.tab = 'play';
+  for (const t of WEAPON_TYPE_KEYS) {
+    meta.eq.weapon.wtype = t;
+    meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE[t][0];
+    render();
+  }
+  meta.eq.weapon.wtype = 'pistol';
+  meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE.pistol[0];
+});

@@ -2335,17 +2335,19 @@ function drawGun(x, y, f, sc){
   const w = meta.eq.weapon;
   const col = w ? RARITIES[w.rar].color : '#9fb0d0';
   const rec = player && player.flashT > 0 ? 2 : 0;
+  const t = weaponWType(w);
   ctx.save(); ctx.translate(x - rec, y); ctx.scale(f * sc, sc);
   ctx.fillStyle = '#2a3552'; ctx.fillRect(0, -2, 5, 7);
   ctx.fillStyle = col;
   if (w && w.evolved) { ctx.fillRect(2, -4, 18, 6); ctx.fillStyle = '#c05bff'; ctx.beginPath(); ctx.arc(20, -1, 3, 0, TAU); ctx.fill(); }
-  else if (!w || w.rar === 0) ctx.fillRect(2, -4, 10, 4);
-  else if (w.rar === 1) { ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(2, -6); ctx.quadraticCurveTo(12, -12, 16, -2); ctx.stroke(); ctx.strokeStyle = '#e8f6ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(2, -6); ctx.lineTo(16, -2); ctx.stroke(); }
-  else if (w.rar === 2) { ctx.fillRect(0, -4, 20, 3.5); ctx.fillRect(4, -6.5, 6, 2.5); }
-  else if (w.rar === 3) { ctx.fillRect(0, -4, 14, 3.5); ctx.fillRect(10, -10, 3, 7); ctx.fillRect(4, -0.5, 4, 4); }
-  else { ctx.fillRect(0, -5, 16, 7); ctx.fillStyle = '#9bf6ff'; ctx.beginPath(); ctx.arc(17, -1.5, 3.2, 0, TAU); ctx.fill(); }
+  else if (t === 'pistol') { ctx.fillRect(0, -4, 12, 4.5); ctx.fillRect(1, 0.5, 4, 4); }
+  else if (t === 'smg') { ctx.fillRect(0, -4, 16, 4.5); ctx.fillRect(4, 0.5, 4, 7); ctx.fillRect(8, -7, 7, 2.5); }
+  else if (t === 'shotgun') { ctx.fillRect(0, -4, 20, 5); ctx.fillRect(5, 0.5, 6, 3.5); ctx.fillStyle = '#e8f6ff'; ctx.fillRect(15, -3.5, 4, 4.5); }
+  else if (t === 'sniper') { ctx.fillRect(0, -3.5, 22, 4); ctx.fillRect(3, 0.5, 7, 4); ctx.fillRect(8, -8, 7, 3); ctx.fillStyle = '#e8f6ff'; ctx.fillRect(20, -2.5, 4, 3); }
+  else if (t === 'bow') { ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(1, -9); ctx.quadraticCurveTo(14, 0, 1, 9); ctx.stroke(); ctx.strokeStyle = '#e8f6ff'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(1, -9); ctx.lineTo(1, 9); ctx.stroke(); }
+  else { ctx.fillRect(0, -5, 15, 8); ctx.fillStyle = '#9bf6ff'; ctx.beginPath(); ctx.arc(17, -1, 3.4, 0, TAU); ctx.fill(); }
   if (player && player.flashT > 0) {
-    const mx = w && w.evolved ? 22 : w && w.rar >= 4 ? 19 : !w || w.rar === 0 ? 13 : w.rar === 2 ? 21 : w.rar === 3 ? 15 : 17;
+    const mx = w && w.evolved ? 22 : t === 'pistol' ? 13 : t === 'smg' ? 17 : t === 'shotgun' ? 21 : t === 'sniper' ? 25 : t === 'bow' ? 15 : 20;
     ctx.fillStyle = 'rgba(255,240,160,0.9)';
     ctx.beginPath();
     ctx.moveTo(mx, -1.5); ctx.lineTo(mx + 7, -5); ctx.lineTo(mx + 5, -1.5); ctx.lineTo(mx + 8, 0); ctx.lineTo(mx + 5, 1.5); ctx.lineTo(mx + 7, 5); ctx.closePath(); ctx.fill();
