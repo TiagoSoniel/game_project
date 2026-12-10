@@ -88,6 +88,17 @@ O jogo foi convertido de arena vertical para **platformer lateral** (referência
 - **Otimizado para celular (Android/iOS, tela horizontal)**: overlay de "gire o dispositivo" em retrato, botões touch redimensionáveis (pulo e habilidade escalam com a tela), fullscreen + trava de orientação landscape no primeiro toque, meta tags de web-app (instalável na tela inicial), `viewport-fit=cover` e gestos de zoom/scroll desativados
 - **Árvore de habilidades (aba inicial, referência Autogun Heroes)**: 10 talentos permanentes para todos os heróis em rede de nós conectados por linhas (raiz + ramo principal + ramos superior/inferior); nós travados em cinza, disponíveis em azul-claro e comprados coloridos com selo circular de nível; botão verde COMPRAR flutuante sobre o nó selecionado e painel de detalhes com custo; efeitos reais: Poder de Cura, Dano, Cadência de Tiro (+5%/nível), Vida Máxima, Blindagem, Velocidade, Precisão, Ímã, Sorte e Escudo Inicial aplicados no `recalcStats`
 
+## Art Direction — Cartoon 2D Premium (refino visual)
+Refatoração visual que mantém a jogabilidade intacta (colisões e balanceamento inalterados):
+- **Proporção 1:2.5 (cabeça/corpo)**: figuras dos heróis redesenhadas com pernas longas, tronco e cabeça; escala via `heroScale()` (herói ocupa 10–12% da altura da tela)
+- **Hitbox desvinculada do sprite**: o colisor do herói (r=14) cobre apenas pernas/tronco — cabeça e contornos ficam de fora; os pés visuais são ancorados na base do colisor (nada de flutuar/afundar). Inimigos seguem o mesmo princípio: colisor = `d.r` (balanceamento preservado) e escala visual apenas em `drawEnemy` (comum 1.5×, elite 1.3×), com walkers deslocados para os pés tocarem o chão; inimigos comuns ~20% menores que o herói
+- **Parallax de 3 camadas**: fundo (fator 0.2 — céu, sol/luar com brilho e silhuetas distantes), meio (0.5) e primeiro plano (1.2 — paredes de caverna nas bordas)
+- **Color grading Golden Hour**: pós-processamento na câmera com aquecimento de laranjas/amarelos + saturação e bloom leve nas fontes de luz
+- **Contorno (outline) e cel-shading**: contorno preto espesso em personagens, inimigos, itens e BOSS; sombras em blocos duros com luz vinda do topo/esquerda; **borda neon emissiva** verde na face superior de todas as plataformas
+- **LevelScaler (16:9)**: chão = 20% da altura da tela, plataformas com espessura de 2%, câmera ortográfica calibrada para a escala do herói
+- **HUD premium**: HP/XP/status no canto superior esquerdo dentro de painel preto semitransparente (α 0.6) com bordas chanfradas, fonte sans-serif bold branca com drop shadow; barra do BOSS e combo também com painel próprio
+- **Controles mobile circulares**: joystick, pulo e habilidade em círculos translúcidos azul-ciano nos cantos inferiores (habilidade acima do pulo)
+
 ## Balanceamento (GDD §7.6)
 - BOSS escala com o mapa/fase (HP × `stageDiff`) e com BOSSes derrotados no modo Sobrevivência (+60% por abate)
 - Ataques do BOSS telegrafados e justos: rajada radial (dano 8, projéteis 200 px/s), investida (15), impacto em área (18)
