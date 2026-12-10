@@ -72,6 +72,7 @@ window.addEventListener('keydown', e => {
     if (e.code === 'Digit1') chooseSkill(0);
     if (e.code === 'Digit2') chooseSkill(1);
     if (e.code === 'Digit3') chooseSkill(2);
+    if (e.code === 'KeyR') doReroll();
   }
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
@@ -101,7 +102,11 @@ function onTouchStart(e){
       touch.dodgeId = t.identifier;
       if (game.state === 'levelup') chooseSkillFromTap(t.clientX, t.clientY);
       else if (game.state === 'menu') clickMenu(t.clientX, t.clientY);
-      else if (game.state === 'gameover' || game.state === 'victory') game.state = 'menu';
+      else if (game.state === 'gameover' || game.state === 'victory') {
+        let handled = false;
+        for (const b of resultsButtons()) if (t.clientX >= b.x && t.clientX <= b.x + b.w && t.clientY >= b.y && t.clientY <= b.y + b.h) { b.fn(); handled = true; break; }
+        if (!handled) game.state = 'menu';
+      }
       else if (inJumpBtn(t.clientX, t.clientY)) doJump();
       else if (inActBtn(t.clientX, t.clientY)) useAbility();
       else tryDodge();
@@ -134,7 +139,11 @@ cv.addEventListener('touchcancel', onTouchEnd);
 cv.addEventListener('mousedown', e => {
   if (game.state === 'menu') { clickMenu(e.clientX, e.clientY); return; }
   if (game.state === 'levelup') { chooseSkillFromTap(e.clientX, e.clientY); return; }
-  if (game.state === 'gameover' || game.state === 'victory') { game.state = 'menu'; return; }
+  if (game.state === 'gameover' || game.state === 'victory') {
+    for (const b of resultsButtons()) if (e.clientX >= b.x && e.clientX <= b.x + b.w && e.clientY >= b.y && e.clientY <= b.y + b.h) { b.fn(); return; }
+    game.state = 'menu';
+    return;
+  }
   if (game.state === 'playing' && inJumpBtn(e.clientX, e.clientY)) { doJump(); return; }
   if (game.state === 'playing' && inActBtn(e.clientX, e.clientY)) useAbility();
 });
@@ -259,6 +268,34 @@ const HEROES = {
     trait3: '3★: +3 de capacidade de calor', trait5: '5★: +15% de dano' },
 };
 
+// Skins cosméticas (GDD 3.4): compradas com gemas, apenas visual
+const SKINS = {
+  brutus: [
+    { id: 'padrao', name: 'Padrão', cost: 0 },
+    { id: 'campo',  name: 'Farda Campo', cost: 20, colors: { suit: '#5b8a3c', suit2: '#3f662a', hair: '#ffd45b', skin: '#ffd9a0' } },
+    { id: 'gelido', name: 'Operação Gélida', cost: 35, colors: { suit: '#3d6fd6', suit2: '#2a4da0', hair: '#e8f6ff', skin: '#ffd9a0' } },
+  ],
+  sombra: [
+    { id: 'padrao', name: 'Padrão', cost: 0 },
+    { id: 'sangue', name: 'Rosa Sangue', cost: 20, colors: { suit: '#d64577', suit2: '#a32e56', hair: '#ff9bb8', skin: '#ffe3c4' } },
+    { id: 'neon',   name: 'Fantasma Neon', cost: 35, colors: { suit: '#2ee6c8', suit2: '#1ba890', hair: '#b6fff2', skin: '#ffe3c4' } },
+  ],
+  vetes: [
+    { id: 'padrao', name: 'Padrão', cost: 0 },
+    { id: 'noturno', name: 'Tático Noturno', cost: 20, colors: { suit: '#4a5570', suit2: '#333c52', hair: '#8a4a2a', skin: '#f2c894' } },
+    { id: 'igneo',  name: 'Batedor Ígneo', cost: 35, colors: { suit: '#ff8a3d', suit2: '#c05f1e', hair: '#8a4a2a', skin: '#f2c894' } },
+  ],
+};
+function skinOwned(hid, id){ return (meta.skins[hid] || []).includes(id); }
+function buySkin(hid, sk){
+  if (skinOwned(hid, sk.id) || (meta.gems || 0) < sk.cost) return false;
+  meta.gems -= sk.cost;
+  meta.skins[hid].push(sk.id);
+  meta.selSkin[hid] = sk.id;
+  saveMeta();
+  return true;
+}
+
 // ---------------------------------------------------- /Modes · Stage ------
 // Campanha: 8 mapas × 5 fases + BOSS final; estrelas e desbloqueio progressivo
 const MAPS = [
@@ -361,6 +398,8 @@ function defaultMeta(){
               sombra: { unlocked: true, level: 1, xp: 0, stars: 0 },
               vetes:  { unlocked: false, level: 1, xp: 0, stars: 0 } },
     inv: [], eq: { weapon: null, armor: null, acc: null }, eventBest: {}, tutorialDone: false,
+    skins: { brutus: ['padrao'], sombra: ['padrao'], vetes: ['padrao'] },
+    selSkin: { brutus: 'padrao', sombra: 'padrao', vetes: 'padrao' }, skinView: {},
     rankings: { rooms: 0, score: 0, combo: 0 },
     bestiary: {}, achv: {}, stats: { runs: 0, bestCombo: 0 }, talents: {} };
   m.eq.weapon = makeItem('weapon', 0);
@@ -384,6 +423,9 @@ function loadMeta(){
       if (!meta.talents) meta.talents = {};
       if (meta.gems == null) meta.gems = 0;
       if (!meta.msDone) meta.msDone = {};
+      if (!meta.skins) meta.skins = { brutus: ['padrao'], sombra: ['padrao'], vetes: ['padrao'] };
+      if (!meta.selSkin) meta.selSkin = { brutus: 'padrao', sombra: 'padrao', vetes: 'padrao' };
+      if (!meta.skinView) meta.skinView = {};
       return;
     }
   } catch (e) {}
@@ -1186,8 +1228,26 @@ function skillChoices(){
 
 function openLevelUp(){
   game.state = 'levelup';
+  game.rerolls = 0;
   game.choices = skillChoices();
   sfx('level');
+}
+
+// Reroll de habilidades com gemas (GDD 6.1: gems para rerolls)
+function rerollCost(){ return 3 + 2 * (game.rerolls || 0); }
+function rerollRect(){
+  const cw = Math.min(320, W / 3.4), ch = 190;
+  const y0 = H / 2 - ch / 2;
+  return { x: W / 2 - 110, y: y0 + ch + 20, w: 220, h: 34 };
+}
+function doReroll(){
+  if (game.state !== 'levelup') return;
+  const cost = rerollCost();
+  if ((meta.gems || 0) < cost) { sfx('hurt'); return; }
+  meta.gems -= cost;
+  game.rerolls = (game.rerolls || 0) + 1;
+  game.choices = skillChoices();
+  sfx('pick');
 }
 
 function chooseSkill(i){
@@ -1201,6 +1261,8 @@ function chooseSkill(i){
 }
 
 function chooseSkillFromTap(px, py){
+  const r = rerollRect();
+  if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) { doReroll(); return; }
   const cw = Math.min(320, W / 3.4), ch = 190;
   const gap = 20, total = 3 * cw + 2 * gap, x0 = (W - total) / 2, y0 = H / 2 - ch / 2;
   for (let i = 0; i < 3; i++) {
@@ -2279,9 +2341,11 @@ function drawGroundDecor(th, x, y, seed){
 }
 
 function heroColors(hid){
-  return hid === 'brutus' ? { suit: '#d64541', suit2: '#a32e2e', hair: '#ffd45b', skin: '#ffd9a0' }
+  const base = hid === 'brutus' ? { suit: '#d64541', suit2: '#a32e2e', hair: '#ffd45b', skin: '#ffd9a0' }
     : hid === 'sombra' ? { suit: '#7a4dd7', suit2: '#5b35ad', hair: '#ff6bb0', skin: '#ffe3c4' }
     : { suit: '#ffd45b', suit2: '#d9a521', hair: '#8a4a2a', skin: '#f2c894' };
+  const sk = SKINS[hid] && SKINS[hid].find(s => s.id === (meta.selSkin && meta.selSkin[hid]));
+  return sk && sk.colors ? Object.assign({}, base, sk.colors) : base;
 }
 function roundRect(x, y, w, h, r){
   ctx.beginPath();
@@ -2799,9 +2863,26 @@ function drawLevelUp(){
     ctx.fillText('' + (i + 1), cx, y0 + ch + 2);
     ctx.textAlign = 'left';
   }
+  const rr = rerollRect(), rc = rerollCost(), can = (meta.gems || 0) >= rc;
+  ctx.fillStyle = can ? 'rgba(192,91,255,0.2)' : 'rgba(255,255,255,0.05)';
+  ctx.fillRect(rr.x, rr.y, rr.w, rr.h);
+  ctx.strokeStyle = can ? '#c05bff' : '#2a3552'; ctx.lineWidth = 2; ctx.strokeRect(rr.x, rr.y, rr.w, rr.h);
+  ctx.fillStyle = can ? '#fff' : '#5a6480'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+  ctx.fillText('REROLL (tecla R) — ' + rc + ' gemas', rr.x + rr.w / 2, rr.y + 22);
+  ctx.textAlign = 'left';
 }
 
 // ResultsScreen
+// Checkpoint a cada 3 estágios (GDD 5.1): na derrota, permite repetir do início do bloco
+function stageCheckpointIdx(i){ return Math.max(0, Math.floor(i / 3) * 3); }
+function resultsButtons(){
+  const out = [];
+  if (game.state === 'gameover' && game.mode === 'stage') {
+    const cp = stageCheckpointIdx(game.stageIdx);
+    out.push({ x: W / 2 - 230, y: H - 92, w: 220, h: 40, label: 'DO CHECKPOINT (Fase ' + (cp + 1) + ')', fn: () => startStage(game.stageMap, cp) });
+  }
+  return out;
+}
 function drawResults(){
   const victory = game.state === 'victory';
   ctx.fillStyle = 'rgba(5,8,18,0.8)';
@@ -2858,6 +2939,11 @@ function drawResults(){
   }
   ctx.fillStyle = '#ffd45b'; ctx.font = 'bold 15px monospace';
   ctx.fillText('Clique / toque / R para voltar ao menu', W / 2, y + 20);
+  if (game.msReward) {
+    const bob = Math.sin(Date.now() / 300) * 2;
+    drawChest(W / 2 - 175, H / 2 - 135 + bob);
+  }
+  for (const b of resultsButtons()) uiBtn(b.x, b.y, b.w, b.h, b.label, b.fn, 'rgba(91,200,255,0.2)');
 }
 
 // Menu de meta-progressão: abas JOGAR / HERÓIS / EQUIPAMENTOS
@@ -3401,6 +3487,20 @@ function drawTabHeroes(){
         if (meta.shards >= starCost(h0.stars)) { meta.shards -= starCost(h0.stars); h0.stars++; saveMeta(); }
       }, 'rgba(192,91,255,0.15)', meta.shards < starCost(h0.stars));
       else { ctx.fillStyle = '#ffd45b'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center'; ctx.fillText('★ MÁXIMO ★', x + cw / 2, 116 + ch + 32); ctx.textAlign = 'left'; }
+      const list = SKINS[hid], sv = (meta.skinView[hid] || 0) % list.length;
+      const sk = list[sv], hasSkin = skinOwned(hid, sk.id), eqSkin = meta.selSkin[hid] === sk.id;
+      const sy = 116 + ch + 52;
+      uiBtn(x, sy, 30, 30, '◀', () => { meta.skinView[hid] = (sv + list.length - 1) % list.length; saveMeta(); });
+      uiBtn(x + cw - 30, sy, 30, 30, '▶', () => { meta.skinView[hid] = (sv + 1) % list.length; saveMeta(); });
+      ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(x + 34, sy, cw - 68, 30);
+      ctx.strokeStyle = eqSkin ? '#ffd45b' : hasSkin ? '#4de3ff' : '#2a3552'; ctx.lineWidth = 1.5; ctx.strokeRect(x + 34, sy, cw - 68, 30);
+      ctx.fillStyle = eqSkin ? '#ffd45b' : hasSkin ? '#fff' : '#9fb0d0'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+      ctx.fillText((eqSkin ? '✓ ' : '') + sk.name + (hasSkin ? '' : ' — ' + sk.cost + ' gemas'), x + cw / 2, sy + 19);
+      ctx.textAlign = 'left';
+      uiRects.push({ x: x + 34, y: sy, w: cw - 68, h: 30, fn: () => {
+        if (hasSkin) { meta.selSkin[hid] = sk.id; saveMeta(); }
+        else buySkin(hid, sk);
+      } });
     }
     x += cw + 15;
   }

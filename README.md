@@ -18,7 +18,10 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 2.2 Mira automática + indicador de alvo | ✅ (prioridade: mais próximo) |
 | 2.3 HP, escudo, invencibilidade pós-dano (0,8s) | ✅ |
 | 2.4 Coleta automática magnética | ✅ |
-| 2.5 Level up na run: 3 cartas, 14 habilidades, níveis 1-5, limite de 6 slots | ✅ |
+| 2.5 Level up na run: 3 cartas, 14 habilidades, níveis 1-5, limite de 6 slots | ✅ Reroll das cartas com gemas (3 gemas, +2 a cada reroll na mesma escolha; botão ou tecla R) |
+| 5.1 Checkpoints a cada 3 estágios | ✅ Na derrota no Stage Mode, botão "DO CHECKPOINT" reinicia do primeiro estágio do bloco de 3 (fases 1/4/7/10/13) |
+| 3.4 Skins cosméticas | ✅ 3 skins por herói (padrão + 2 compradas com gemas: 20 e 35 💎) na aba HERÓIS; apenas visual, troca as cores da roupa no jogo e nos cartões |
+| Baú de marco (referência Autogun) | ✅ Ao conceder prêmio de marco (estágios 5/10/15), baú animado com faixa dourada exibido na tela de resultados |
 | 2.5.2 Sinergias (Congelamento+Ricochete, Veneno+Explosão, Raio+Cadência) com ícone no HUD | ✅ |
 | 2.5.3 Combo com marcos (10/25/50/100+), bônus temporário, reset por dano/3s | ✅ |
 | 2.6 Feedback: partículas, números de dano (branco/crítico amarelo/vermelho), screen shake, hitstop, sons com tom variando por combo, vibração | ✅ |
