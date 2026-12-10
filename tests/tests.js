@@ -118,9 +118,9 @@ test('derrotar o BOSS do mapa libera o próximo mapa', () => {
   assert.ok(mapUnlocked(2));
 });
 test('BOSS escala com a dificuldade do mapa', () => {
-  startStage(1, 5);
+  startStage(1, STAGES_PER_MAP - 1);
   const hp1 = game.boss.maxhp;
-  startStage(8, 5);
+  startStage(8, STAGES_PER_MAP - 1);
   const hp8 = game.boss.maxhp;
   assert.ok(hp8 > hp1 * 2, 'BOSS do mapa 8 bem mais forte que o do mapa 1');
 });
@@ -191,7 +191,7 @@ test('sem upgrades, o desgaste é maior no mapa 8 que no mapa 1', () => {
 });
 test('BOSS do mapa 1 cai em < 90s com build de meio de jogo', () => {
   reseed(99);
-  startStage(1, 5);
+  startStage(1, STAGES_PER_MAP - 1);
   meta.eq.weapon.rar = 2; meta.eq.weapon.lvl = 15;
   owned = { atkspd: 3, pierce: 2, blast: 2 };
   recalcStats();
@@ -642,9 +642,9 @@ test('spawner usa os 3 tipos do mapa atual', () => {
   const bases = new Set(MAP_ENEMIES[3].map(r => r.base));
   for (let i = 0; i < 60; i++) assert.ok(bases.has(randomEnemyType()), 'tipo do roster do mapa 3');
 });
-test('mini-BOSS aparece no meio da fase (estágio 3) e dropa recompensa', () => {
+test('mini-BOSS aparece no meio da fase (estágio 8 de 15) e dropa recompensa', () => {
   reseed(41);
-  startStage(2, 2);
+  startStage(2, Math.floor((STAGES_PER_MAP - 1) / 2));
   assert.strictEqual(game.plats.length >= 3, true, 'plataformas geradas');
   update(1 / 60);
   assert.ok(!enemies.some(e => e.isMini), 'mini-BOSS não nasce no início');
@@ -687,4 +687,458 @@ test('2 personagens iniciais: masculino e feminino grátis', () => {
   assert.ok(meta.heroes.brutus.unlocked && meta.heroes.sombra.unlocked, 'desbloqueados por padrão');
 });
 
+console.log('— Layout side-scroller (alcance e paredes) —');
+test('plataformas todas alcançáveis por cadeia de pulos', () => {
+  for (let m = 1; m <= 8; m++) {
+    for (const st of [0, 2, 5]) {
+      reseed(100 + m * 10 + st);
+      startStage(m, st);
+      const reach = new Set();
+      let added = true;
+      while (added) {
+        added = false;
+        for (const p of game.plats) {
+          if (reach.has(p)) continue;
+          const fromGround = groundY() - p.y <= JUMP_MAX - 10;
+          const fromPlat = [...reach].some(r => r.y > p.y && r.y - p.y <= JUMP_MAX - 10);
+          if (fromGround || fromPlat) { reach.add(p); added = true; }
+        }
+      }
+      assert.strictEqual(reach.size, game.plats.length, `mapa ${m} estágio ${st + 1}: todas as plataformas alcançáveis`);
+      assert.ok(game.plats.every(p => p.y > 40 && p.y < groundY()), `mapa ${m}: plataformas dentro da tela`);
+    }
+  }
+});
+test('paredes de cobertura existem e são puláveis', () => {
+  reseed(7);
+  startStage(3, 0);
+  assert.ok(game.walls.length >= 1, 'parede gerada');
+  assert.ok(game.walls.every(wl => wl.h <= JUMP_MAX * 0.62), 'altura da parede < altura do pulo');
+});
+test('paredes bloqueiam projéteis do jogador e dos inimigos', () => {
+  reseed(11);
+  startStage(1, 0);
+  enemies = [];
+  game.boss = null;
+  game.walls = [{ x: player.x + 200, w: 18, h: 80 }];
+  const b = { x: player.x + 160, y: groundY() - 30, vx: 420, vy: 0, dmg: 5, pierce: 0, bounce: 0, hit: new Set(), life: 1.2, r: 4, boom: false, gu: false, age: 1 };
+  bullets.push(b);
+  for (let i = 0; i < 8; i++) update(1 / 60);
+  assert.ok(b.life <= 0, 'tiro do jogador morre na parede');
+  const eb = { x: player.x + 260, y: groundY() - 30, vx: -420, vy: 0, r: 5, dmg: 5, life: 4, age: 1 };
+  ebullets.push(eb);
+  for (let i = 0; i < 8; i++) update(1 / 60);
+  assert.ok(eb.life <= 0, 'tiro inimigo morre na parede');
+});
+test('jogador não atravessa a parede andando, mas pula por cima', () => {
+  reseed(13);
+  startStage(1, 0);
+  enemies = [];
+  game.boss = null;
+  const wl = { x: player.x + 120, w: 18, h: 70 };
+  game.walls = [wl];
+  player.x = wl.x - 60; player.y = groundY() - 14; player.vy = 0; player.onGround = true;
+  keys[settings.keys.right] = true;
+  for (let i = 0; i < 40; i++) update(1 / 60);
+  keys[settings.keys.right] = false;
+  assert.ok(player.x <= wl.x - 12 + 0.5, 'bloqueado na face da parede');
+  keys[settings.keys.right] = true;
+  doJump();
+  for (let i = 0; i < 50; i++) update(1 / 60);
+  keys[settings.keys.right] = false;
+  assert.ok(player.x > wl.x + wl.w + 12, 'atravessa por cima após pular');
+});
+test('inimigos terrestres param na parede (cobertura)', () => {
+  reseed(17);
+  startStage(1, 0);
+  enemies = [];
+  game.boss = null;
+  const wl = { x: player.x + 150, w: 18, h: 70 };
+  game.walls = [wl];
+  enemies.push({ type: 'walker', kind: 'walker', x: wl.x + 60, y: groundY() - 12, r: 12, hp: 30, maxhp: 30, spd: 80, dmg: 5, color: '#fff', xp: 2, frozen: 0, poison: null, flash: 0, contactT: 0, dead: false, wig: 0 });
+  const e = enemies[0];
+  for (let i = 0; i < 30; i++) update(1 / 60);
+  assert.ok(e.x >= wl.x + wl.w, 'inimigo não atravessa a parede');
+});
+
 console.log('\n' + passed + ' testes passaram.');
+
+console.log('\n— Árvore de habilidades —');
+test('meta persiste estrutura de talentos', () => {
+  assert.ok(meta.talents && typeof meta.talents === 'object');
+  assert.strictEqual(TALENTS.length, 10);
+  assert.strictEqual(TALENTS.filter(t => !t.req).length, 1, 'apenas a raiz não tem pré-requisito');
+});
+test('compra de talento deduz moedas e sobe nível', () => {
+  meta.talents = {};
+  meta.coins = 1000;
+  const t = TALENTS.find(x => x.id === 'theal');
+  const before = meta.coins;
+  assert.ok(buyTalent('theal'));
+  assert.strictEqual(talentLv('theal'), 1);
+  assert.strictEqual(meta.coins, before - t.cost);
+  assert.ok(talentCost(t) > t.cost, 'próximo nível custa mais');
+});
+test('não compra sem moedas, no máximo ou sem pré-requisito', () => {
+  meta.talents = {};
+  meta.coins = 0;
+  assert.ok(!buyTalent('theal'), 'sem moedas');
+  meta.coins = 100000;
+  const t = TALENTS.find(x => x.id === 'tdmg');
+  assert.ok(!buyTalent('tdmg'), 'pré-requisito não cumprido');
+  meta.talents = { theal: 5, tdmg: t.max };
+  assert.ok(!buyTalent('tdmg'), 'nível máximo');
+  meta.talents = {};
+});
+test('talentos aplicam efeitos nas estatísticas', () => {
+  reseed(21);
+  meta.talents = {};
+  startStage(1, 0);
+  const base = player.stats;
+  const baseDmg = base.dmg, baseHp = player.maxhp, baseSpeed = player.speed;
+  const baseAtk = base.atkspd, baseCrit = base.crit, baseMagnet = base.magnet;
+  recalcStats();
+  meta.talents = { tdmg: 2, thp: 2, tspd: 2, trate: 2, tcrit: 2, tmag: 2, theal: 2, tshl: 2, tarm: 2, tluck: 2 };
+  recalcStats();
+  assert.ok(player.stats.dmg > baseDmg * 1.09, 'dano aumentado');
+  assert.ok(player.maxhp > baseHp * 1.15, 'HP máximo aumentado');
+  assert.ok(player.speed > baseSpeed * 1.07, 'velocidade aumentada');
+  assert.ok(player.stats.atkspd > baseAtk * 1.09, 'cadência aumentada');
+  assert.ok(player.stats.crit > baseCrit + 0.07, 'crítico aumentado');
+  assert.ok(player.stats.magnet > baseMagnet * 1.29, 'ímã aumentado');
+  assert.ok(player.stats.healKill >= 0.04, 'cura ao matar adicionada');
+  assert.ok(player.stats.shieldPct > 0.05, 'escudo inicial adicionado');
+  assert.ok(player.stats.armor < 1, 'redução de dano aplicada');
+  assert.ok(player.stats.luck > 0.09, 'sorte adicionada');
+  meta.talents = {};
+  recalcStats();
+});
+test('árvore renderiza na aba sem erros', () => {
+  reseed(23);
+  meta.tab = 'tree';
+  meta.tabTalent = 'theal';
+  meta.coins = 500;
+  render();
+  meta.tabTalent = 'trate';
+  meta.talents = { theal: 2, tdmg: 1 };
+  render();
+  meta.talents = {};
+  meta.tab = 'play';
+});
+
+console.log('\n— Gemas e loja premium —');
+test('gemas começam em 0 e persistem no meta', () => {
+  assert.strictEqual(defaultMeta().gems, 0);
+  meta.gems = 7;
+  saveMeta();
+  loadMeta();
+  assert.strictEqual(meta.gems, 7);
+});
+test('conquistas concedem gemas', () => {
+  meta.gems = 0;
+  meta.achv = {};
+  meta.bestiary = { grunt: 1001 };
+  const gained = checkAchievements();
+  assert.ok(gained.some(a => a.id === 'kills_1000'), 'conquista Flagelo atingida');
+  assert.ok(meta.gems >= 10, 'gemas concedidas');
+  assert.ok(gained.some(a => a.rewardText().includes('gemas')), 'texto de recompensa inclui gemas');
+});
+test('eventos concedem gemas por marcos', () => {
+  reseed(31);
+  meta.gems = 0;
+  startStage(1, 0);
+  game.mode = 'event';
+  game.eventId = 'tempo';
+  game.eventDiff = 1;
+  game.kills = EVENTS.find(e => e.id === 'tempo').targetKills;
+  game.state = 'playing';
+  endRun(true);
+  assert.ok((game.gemsGained || 0) >= 4, 'marcos 50% e 100% concedem gemas');
+  assert.ok(meta.gems >= 4, 'gemas creditadas no meta');
+  game.gemsGained = 0;
+});
+test('pacotes de gemas com preço localizado por região', () => {
+  assert.strictEqual(GEM_PACKS.length, 3);
+  assert.strictEqual(GEM_PACKS.map(p => p.name).join('|'), 'Kit Iniciante|Kit Intermediário|Kit Avançado');
+  localeOverride = 'pt-BR';
+  assert.strictEqual(playerCurrency(), 'BRL');
+  assert.ok(localPrice(GEM_PACKS[0]).includes('R$'), 'preço em reais: ' + localPrice(GEM_PACKS[0]));
+  localeOverride = 'en-US';
+  assert.strictEqual(playerCurrency(), 'USD');
+  assert.ok(localPrice(GEM_PACKS[0]).includes('$'), 'preço em dólares: ' + localPrice(GEM_PACKS[0]));
+  localeOverride = 'de-DE';
+  assert.strictEqual(playerCurrency(), 'EUR');
+  assert.ok(localPrice(GEM_PACKS[1]).includes('\u20ac'), 'pre\u00e7o em euros: ' + localPrice(GEM_PACKS[1]));
+  localeOverride = 'ja-JP';
+  assert.strictEqual(playerCurrency(), 'JPY');
+  localeOverride = 'xx-XX';
+  assert.strictEqual(playerCurrency(), 'USD', 'regi\u00e3o sem mapeamento cai em USD');
+  localeOverride = 'pt-BR';
+});
+test('compra simulada de pacote credita gemas', () => {
+  meta.gems = 0;
+  assert.ok(buyGems('kit_medium'));
+  assert.strictEqual(meta.gems, 500);
+  assert.ok(!buyGems('inexistente'));
+  meta.gems = 0;
+});
+test('troca de gemas por moedas valida saldo', () => {
+  meta.gems = 10; meta.coins = 0;
+  assert.ok(!exchangeGems(), 'saldo insuficiente');
+  meta.gems = 40;
+  assert.ok(exchangeGems());
+  assert.strictEqual(meta.gems, 0);
+  assert.ok(meta.coins >= 2500, 'moedas creditadas');
+  meta.gems = 0; meta.coins = 100;
+});
+test('aba loja renderiza com pacotes sem erros', () => {
+  reseed(33);
+  meta.tab = 'shop';
+  meta.gems = 45;
+  render();
+  meta.gems = 0;
+  render();
+  meta.tab = 'play';
+});
+
+console.log('\n— Prêmios de marco e 15 estágios —');
+test('cada fase tem 15 estágios com BOSS no 15 e mini-BOSS no meio', () => {
+  assert.strictEqual(STAGES_PER_MAP, 15);
+  reseed(61);
+  startStage(1, STAGES_PER_MAP - 1);
+  assert.ok(game.boss, 'estágio 15 spawna o BOSS');
+  startStage(1, 0);
+  assert.ok(!game.boss, 'estágio 1 é comum');
+  assert.strictEqual(game.goalTime, stageGoal(0));
+});
+test('marcos: prêmios nos estágios 5, 10 e 15 concedidos uma única vez', () => {
+  meta.msDone = {};
+  meta.gems = 0;
+  const invBefore = meta.inv.length;
+  reseed(63);
+  startStage(1, 4);
+  game.damageTaken = true;
+  endRun(true);
+  assert.ok(game.msReward && game.msReward.at === 5, 'marco do estágio 5 concedido');
+  assert.ok(game.coins >= 500, 'moedas do marco creditadas');
+  assert.ok(milestoneDone(1, 5), 'marco 5 marcado como feito');
+  startStage(1, 9);
+  game.damageTaken = true;
+  endRun(true);
+  assert.ok(game.msReward.at === 10, 'marco do estágio 10 concedido');
+  assert.ok(meta.gems >= 10, 'gemas do marco creditadas');
+  assert.strictEqual(meta.inv.length, invBefore + 1, 'equipamento Épico entregue');
+  assert.strictEqual(meta.inv[meta.inv.length - 1].rar, 3, 'item do marco 10 é Épico');
+  startStage(1, 14);
+  game.boss = { dead: true, counted: false, x: 0, y: 0 };
+  endRun(true);
+  assert.ok(game.msReward.at === 15, 'marco do estágio 15 concedido');
+  assert.strictEqual(meta.inv[meta.inv.length - 1].rar, 4, 'item do marco 15 é Lendário');
+  const invAfter = meta.inv.length;
+  startStage(1, 4);
+  game.damageTaken = true;
+  game.msReward = null;
+  endRun(true);
+  assert.ok(!game.msReward, 'marco 5 não se repete');
+  assert.strictEqual(meta.inv.length, invAfter, 'nenhum item duplicado');
+  meta.msDone = {};
+});
+test('aba STAGE renderiza 15 estágios + cartões de marco', () => {
+  reseed(65);
+  meta.tab = 'stage';
+  meta.tabMap = 1;
+  render();
+  meta.tab = 'play';
+});
+
+console.log('\n— Tipos de equipamento e raridades (GDD 4.2/4.4) —');
+test('makeItem atribui tipo de arma válido, nome do pool e armadura com peso', () => {
+  for (let i = 0; i < 60; i++) {
+    const w = makeItem('weapon', 2);
+    assert.ok(WEAPON_TYPES[w.wtype], 'wtype válido: ' + w.wtype);
+    assert.ok(WEAPON_NAMES_BY_TYPE[w.wtype].includes(w.name), 'nome pertence ao pool do tipo');
+    const a = makeItem('armor', 1);
+    assert.ok(ARMOR_TYPES[a.atype], 'atype válido: ' + a.atype);
+  }
+});
+test('Metralhadora atira mais rápido e com menos dano que a Pistola', () => {
+  reseed(71);
+  meta.talents = {};
+  startStage(1, 0);
+  const setW = (t) => { meta.eq.weapon = makeItem('weapon', 0); meta.eq.weapon.wtype = t; meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE[t][0]; recalcStats(); };
+  setW('pistol');
+  const p = { atk: player.stats.atkspd, dmg: player.stats.dmg };
+  setW('smg');
+  assert.ok(player.stats.atkspd > p.atk * 1.5, 'cadência smg ' + player.stats.atkspd.toFixed(2) + ' > pistola ' + p.atk.toFixed(2) + ' x1.5');
+  assert.ok(player.stats.dmg < p.dmg * 0.6, 'dano smg menor que pistola');
+  meta.eq.weapon = makeItem('weapon', 0); meta.eq.weapon.wtype = 'pistol'; meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE.pistol[0];
+  recalcStats();
+});
+test('Sniper tem alcance e dano muito maiores, cadência lenta', () => {
+  reseed(73);
+  startStage(1, 0);
+  const setW = (t) => { meta.eq.weapon = makeItem('weapon', 0); meta.eq.weapon.wtype = t; meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE[t][0]; recalcStats(); };
+  setW('pistol');
+  const p = { atk: player.stats.atkspd, dmg: player.stats.dmg, range: player.stats.range, proj: player.stats.projspd };
+  setW('sniper');
+  assert.ok(player.stats.range > p.range * 1.6, 'alcance sniper ' + player.stats.range.toFixed(0) + ' > pistola x1.6');
+  assert.ok(player.stats.dmg > p.dmg * 2.3, 'dano sniper > pistola x2.3');
+  assert.ok(player.stats.atkspd < p.atk * 0.5, 'cadência sniper < pistola x0.5');
+  assert.ok(player.stats.projspd > p.proj * 1.2, 'projétil mais rápido');
+  meta.eq.weapon = makeItem('weapon', 0); meta.eq.weapon.wtype = 'pistol'; meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE.pistol[0];
+  recalcStats();
+});
+test('Escopeta dispara 3 projéteis espalhados de uma vez', () => {
+  reseed(75);
+  startStage(1, 0);
+  meta.eq.weapon = makeItem('weapon', 1);
+  meta.eq.weapon.wtype = 'shotgun'; meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE.shotgun[0];
+  recalcStats();
+  spawnEnemyAt('grunt', player.x + 150, player.y);
+  fire();
+  assert.strictEqual(bullets.length, 3, '3 pellets por disparo (got ' + bullets.length + ')');
+  const angles = bullets.map(b => Math.atan2(b.vy, b.vx));
+  assert.ok(Math.max(...angles) - Math.min(...angles) > 0.2, 'pellets espalhados');
+});
+test('itemDmg e itemHp incorporam o multiplicador do tipo', () => {
+  const mk = (t, type) => { const it = makeItem(type, 0); if (type === 'weapon') { it.wtype = t; it.name = WEAPON_NAMES_BY_TYPE[t][0]; } else it.atype = t; return it; };
+  const pistol = mk('pistol', 'weapon'), sniper = mk('sniper', 'weapon');
+  assert.ok(itemDmg(sniper) > itemDmg(pistol) * 2.3, 'sniper rende mais dano por ponto de item');
+  const leve = mk('leve', 'armor'), pesada = mk('pesada', 'armor');
+  assert.ok(itemHp(pesada) > itemHp(leve) * 1.5, 'pesada rende mais HP que leve');
+});
+test('bônus extras de raridade: cadência sobe por nível e Raro+ dá crítico', () => {
+  reseed(77);
+  startStage(1, 0);
+  const setRar = (r) => { meta.eq.weapon.rar = r; recalcStats(); };
+  meta.eq.weapon.wtype = 'pistol'; meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE.pistol[0];
+  setRar(0);
+  const base = { atk: player.stats.atkspd, crit: player.stats.crit };
+  setRar(1);
+  assert.ok(Math.abs(player.stats.atkspd / base.atk - 1.06) < 0.001, 'rar 1: +6% cadência');
+  setRar(3);
+  assert.ok(Math.abs(player.stats.atkspd / base.atk - 1.18) < 0.001, 'rar 3: +18% cadência');
+  assert.ok(player.stats.crit > base.crit + 0.045, 'rar 3: +5% crítico');
+  assert.ok(player.stats.pierce >= 1, 'rar 3: perfura +1');
+  assert.ok(player.stats.bounce >= 1, 'rar 3: ricocheteia +1');
+  meta.eq.weapon.rar = 0;
+  recalcStats();
+});
+test('armadura Leve acelera e Pesada desacelera o herói', () => {
+  reseed(79);
+  startStage(1, 0);
+  const setA = (t) => { meta.eq.armor = makeItem('armor', 0); meta.eq.armor.atype = t; recalcStats(); };
+  setA('media');
+  const spd = player.speed;
+  setA('leve');
+  assert.ok(player.speed > spd, 'leve mais rápido');
+  setA('pesada');
+  assert.ok(player.speed < spd, 'pesada mais lenta');
+  meta.eq.armor = null;
+  recalcStats();
+});
+test('itens antigos sem wtype/atype continuam funcionando (compatibilidade)', () => {
+  const velho = { id: 9999, type: 'weapon', rar: 2, lvl: 1, name: 'Rifle', evolved: false };
+  assert.strictEqual(weaponWType(velho), 'sniper', 'Rifle antigo → sniper');
+  const velha = { id: 9998, type: 'armor', rar: 1, lvl: 1, name: 'Armadura de Placas' };
+  assert.strictEqual(armorAType(velha), 'pesada', 'Placas antiga → pesada');
+  assert.ok(itemDmg(velho) > 0 && itemHp(velha) > 0);
+});
+test('aba EQUIP renderiza tipos e bônus de raridade sem erros', () => {
+  reseed(81);
+  meta.tab = 'gear';
+  meta.selItem = meta.eq.weapon.id;
+  render();
+  meta.inv.push(makeItem('weapon', 3));
+  meta.selItem = meta.inv[meta.inv.length - 1].id;
+  render();
+  meta.selItem = null;
+  meta.tab = 'play';
+});
+
+test('arma equipada aparece no personagem em jogo com design por tipo', () => {
+  reseed(83);
+  startStage(1, 0);
+  meta.tab = 'play';
+  for (const t of WEAPON_TYPE_KEYS) {
+    meta.eq.weapon.wtype = t;
+    meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE[t][0];
+    render();
+  }
+  meta.eq.weapon.wtype = 'pistol';
+  meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE.pistol[0];
+});
+
+console.log('\n— Skins, reroll, checkpoints e baú de marco —');
+test('skins: compra com gemas, equipa e muda as cores do herói', () => {
+  reseed(91);
+  meta.skins = { brutus: ['padrao'], sombra: ['padrao'], vetes: ['padrao'] };
+  meta.selSkin = { brutus: 'padrao', sombra: 'padrao', vetes: 'padrao' };
+  const base = heroColors('brutus');
+  assert.strictEqual(base.suit, '#d64541', 'cor padrão do brutus');
+  const sk = SKINS.brutus.find(s => s.id === 'campo');
+  meta.gems = 10;
+  assert.ok(!buySkin('brutus', sk), 'sem gemas suficientes');
+  meta.gems = 25;
+  assert.ok(buySkin('brutus', sk), 'compra com 25 gemas');
+  assert.strictEqual(meta.gems, 5, 'gemas deduzidas');
+  assert.ok(skinOwned('brutus', 'campo'), 'skin possuída');
+  assert.strictEqual(meta.selSkin.brutus, 'campo', 'skin equipada');
+  const tinted = heroColors('brutus');
+  assert.strictEqual(tinted.suit, '#5b8a3c', 'cor da skin aplicada ao herói');
+  assert.ok(!buySkin('brutus', sk), 'não compra 2×');
+});
+test('reroll: troca as 3 cartas por gemas com custo crescente', () => {
+  reseed(93);
+  startStage(1, 0);
+  game.state = 'levelup';
+  game.rerolls = 0;
+  game.choices = skillChoices();
+  const before = game.choices.join(',');
+  const gems0 = meta.gems = 10;
+  assert.strictEqual(rerollCost(), 3, 'custo inicial 3 gemas');
+  doReroll();
+  assert.strictEqual(meta.gems, 7, '3 gemas gastas');
+  assert.strictEqual(rerollCost(), 5, 'custo escala para 5');
+  doReroll();
+  assert.strictEqual(meta.gems, 2, 'mais 5 gemas');
+  doReroll();
+  assert.strictEqual(meta.gems, 2, 'sem gemas: reroll negado');
+  meta.gems = 100;
+  game.choices = ['blast', 'frost', 'venom'];
+  doReroll();
+  assert.notStrictEqual(game.choices.join(','), 'blast,frost,venom', 'cartas trocadas');
+  openLevelUp();
+  assert.strictEqual(game.rerolls, 0, 'rerolls resetam a cada level up');
+});
+test('checkpoint: derrota no estágio oferece repetir do início do bloco de 3', () => {
+  reseed(95);
+  assert.strictEqual(stageCheckpointIdx(0), 0);
+  assert.strictEqual(stageCheckpointIdx(2), 0);
+  assert.strictEqual(stageCheckpointIdx(4), 3, 'morreu na fase 5 → volta na fase 4');
+  assert.strictEqual(stageCheckpointIdx(14), 12);
+  startStage(2, 4);
+  game.damageTaken = true;
+  endRun(false);
+  assert.strictEqual(game.state, 'gameover');
+  const btns = resultsButtons();
+  assert.strictEqual(btns.length, 1, 'botão de checkpoint presente');
+  assert.ok(btns[0].label.includes('Fase 4'), 'label aponta para o checkpoint');
+  meta.tab = 'play';
+  render();
+  btns[0].fn();
+  assert.strictEqual(game.stageIdx, 3, 'reinicia do estágio 4 (índice 3)');
+  assert.strictEqual(game.stageMap, 2, 'mesmo mapa');
+  assert.strictEqual(game.state, 'playing', 'run reiniciada');
+});
+test('baú de marco: resultados com prêmio renderizam sem erros', () => {
+  reseed(97);
+  meta.msDone = {};
+  startStage(1, 4);
+  game.damageTaken = true;
+  endRun(true);
+  assert.ok(game.msReward, 'marco 5 concedido');
+  game.state = 'victory';
+  render();
+  game.msReward = null;
+});
