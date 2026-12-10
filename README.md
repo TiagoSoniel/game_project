@@ -72,9 +72,9 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 
 ## Visual side-scroller (GDD §5.1 / §8.1)
 O jogo foi convertido de arena vertical para **platformer lateral** (referência cartoon):
-- **Câmera e mundo**: mundo horizontal (`worldW` ≈ 1,8× a tela) com câmera que segue o herói; cenário desenhado em camadas de parallax
+- **Câmera e mundo**: **arena de tela fixa** (`worldW` = largura da tela, câmera parada em `camX = 0`) — todo o estágio é visível de uma vez, com plataformas distribuídas em 3 níveis degrau por toda a largura/altura (todos alcançáveis com o pulo); cenário desenhado em camadas de parallax
 - **Física de plataforma**: gravidade, pulo (W/↑ ou botão touch), fast-fall (S/↓) e plataformas flutuantes one-way geradas por estágio em **degraus alcançáveis** (todos os níveis dentro da altura máxima do pulo, com segundo nível acessível a partir do primeiro; posição varia entre estágios; o cenário se mantém)
-- **Paredes de cobertura**: pilares de pedra por estágio que **bloqueiam projéteis dos dois lados**; bloqueiam a caminhada do jogador (puláveis por cima) e seguram inimigos terrestres — elites e mini-BOSSs arrebentam a cobertura; voadores passam por cima
+- **Paredes de cobertura**: pilares de pedra por estágio em **3 variantes** — do chão, **extensão suspensa de uma plataforma** ou **saindo do topo da tela** — que **bloqueiam projéteis dos dois lados**; bloqueiam a caminhada do jogador (puláveis por cima) e seguram inimigos terrestres — elites e mini-BOSSs arrebentam a cobertura; voadores passam por cima; **o topo das paredes com base na tela é plataforma**: o jogador pode pousar e caminhar sobre ele
 - **8 cenários temáticos** (um por mapa): Cidade ao pôr do sol, Dunas, Gelo, Pântano, Caverna, Lava, Céu e Núcleo — cada um com céu, sol/luar, silhuetas de parallax e decoração próprios; apenas plataformas e paredes mudam entre estágios da mesma fase
 - **3 monstros comuns por fase** com nomes e cores temáticos (ex.: Slime Verde/Morcego Roxo/Esporo Saltante na Cidade; Escorpião/Cacto Atirador/Abutre nas Dunas), distribuídos entre os estágios; tipos terrestres, atiradores e voadores com IA lateral
 - **Mini-BOSS no estágio 3** de cada fase (elite reforçado com drop garantido ≥ Incomum) e **BOSS no estágio final**; o BOSS luta no chão com slam telegrafado (pule para esquivar) e investida horizontal
@@ -95,7 +95,7 @@ Refatoração visual que mantém a jogabilidade intacta (colisões e balanceamen
 - **Parallax de 3 camadas**: fundo (fator 0.2 — céu, sol/luar com brilho e silhuetas distantes), meio (0.5) e primeiro plano (1.2 — paredes de caverna nas bordas)
 - **Color grading Golden Hour**: pós-processamento na câmera com aquecimento de laranjas/amarelos + saturação e bloom leve nas fontes de luz
 - **Contorno (outline) e cel-shading**: contorno preto espesso em personagens, inimigos, itens e BOSS; sombras em blocos duros com luz vinda do topo/esquerda; **borda neon emissiva** verde na face superior de todas as plataformas
-- **LevelScaler (16:9)**: chão = 20% da altura da tela, plataformas com espessura de 2%, câmera ortográfica calibrada para a escala do herói
+- **LevelScaler (16:9)**: chão = 20% da altura da tela, plataformas com volume (espessura ≈ 3,5% da altura) e paredes alargadas, câmera ortográfica calibrada para a escala do herói
 - **HUD premium**: HP/XP/status no canto superior esquerdo dentro de painel preto semitransparente (α 0.6) com bordas chanfradas, fonte sans-serif bold branca com drop shadow; barra do BOSS e combo também com painel próprio
 - **Controles mobile circulares**: joystick, pulo e habilidade em círculos translúcidos azul-ciano nos cantos inferiores (habilidade acima do pulo)
 

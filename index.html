@@ -532,13 +532,15 @@ const MAP_ENEMIES = {
   8: [{ base: 'grunt', name: 'Aberração', color: '#c05bff' }, { base: 'shooter', name: 'Cultista', color: '#ff4da0' }, { base: 'flyer', name: 'Espectro', color: '#8a5bff' }],
 };
 const GRAVITY = 1500, JUMP_V = 640;
-// LevelScaler (16:9): chão = 20% da altura da tela (GROUND_H no topo), plataformas = 2%, herói = 10-12%
-const PLAT_H = () => Math.max(8, Math.round(H * 0.02));
+// LevelScaler (16:9): chão = 20% da altura da tela (GROUND_H no topo), plataformas com volume (3.5%), herói = 10-12%
+const PLAT_H = () => Math.max(14, Math.round(H * 0.035));
+function wallTop(wl){ return wl.y === undefined ? groundY() - wl.h : wl.y; }
 function heroScale(){ return clamp(H * 0.11 / 33.5, 1, 2.6); }
 // Altura máxima de pulo (pés): JUMP_V² / 2·GRAVITY — usada para garantir plataformas alcançáveis
 const JUMP_MAX = JUMP_V * JUMP_V / (2 * GRAVITY);
 function groundY(){ return H - GROUND_H; }
-function worldW(){ return Math.max(Math.round(W * 1.8), 1200); }
+// Arena de tela fixa: o mundo ocupa exatamente a tela (câmera parada em camX = 0)
+function worldW(){ return W; }
 function themeIdx(){
   if (game.mode === 'endless') return game.endlessMap || 1;
   if (game.mode === 'event') { const i = EVENTS.findIndex(e => e.id === game.eventId); return (i >= 0 ? i : 0) % MAP_THEMES.length + 1; }
@@ -551,36 +553,66 @@ function mapSkin(type){
 }
 function hash01(n){ const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
 // Plataformas e paredes mudam entre estágios; o cenário do mapa permanece (GDD 5.1)
-// Disposição: 2 níveis degrau (ambos alcançáveis com o pulo) + paredes de cobertura que
-// bloqueiam tiros dos dois lados (puláveis, JUMP_MAX ≈ 137px)
+// Arena fixa (tela inteira): 3 níveis degrau distribuídos por toda a largura/altura, todos
+// alcançáveis com o pulo (JUMP_MAX ≈ 137px). Paredes de cobertura em 3 variantes — do chão,
+// extensão de plataforma e suspensa a partir do topo da tela — bloqueiam tiros dos dois lados
+// e seus topos (quando na tela) são plataformas onde o jogador pode pisar.
 function genPlats(){
-  const n = 3 + (game.stageIdx % 2) + (game.stageMap > 4 ? 1 : 0);
-  const ww = worldW(), gy = groundY();
+  const gy = groundY(), ww = worldW();
   game.plats = []; game.walls = [];
+  const step = clamp(JUMP_MAX * 0.55, 50, 95);
+  const lv = [Math.round(gy - JUMP_MAX * 0.62), Math.round(gy - JUMP_MAX * 0.62 - step), Math.round(gy - JUMP_MAX * 0.62 - step * 2)].filter(y => y > 52);
+  const avoid = p => {
+    const a = ww / 2 - 70, b = ww / 2 + 70;
+    if (p.x < a && p.x + p.w > a) p.x = Math.round(a - p.w - 6);
+    else if (p.x + p.w > a && p.x < b) p.x = Math.round(b + 6);
+    p.x = clamp(p.x, 12, Math.round(ww - p.w - 12));
+    return p;
+  };
+  const n = 3 + (game.stageIdx % 2) + (game.stageMap > 4 ? 1 : 0);
   for (let i = 0; i < n; i++) {
-    const w = rand(95, 170);
-    const h1 = JUMP_MAX * (i % 2 ? 0.76 : 0.58) + rand(-8, 8);
-    const x = (i + 1) / (n + 1) * ww + rand(-70, 70);
-    const p = { x: clamp(x, 40, ww - w - 40), y: Math.round(gy - h1), w, h: PLAT_H() };
+    const w = Math.round(rand(130, 215));
+    const cx = ww * (i + 1) / (n + 1) + rand(-55, 55);
+    const p = avoid({ x: Math.round(cx - w / 2), y: lv[0] + Math.round(rand(-12, 12)), w, h: PLAT_H() });
     game.plats.push(p);
-    if (H > 340 && i % 2 === 0 && hash01(i * 13.7 + game.stageIdx * 3.1) < 0.8) {
-      const w2 = rand(80, 130);
-      game.plats.push({ x: clamp(p.x + rand(-70, 70), 40, ww - w2 - 40), y: Math.round(p.y - JUMP_MAX * 0.58 - rand(0, 10)), w: w2, h: PLAT_H() });
+    if (lv.length > 1 && H > 340 && hash01(i * 13.7 + game.stageIdx * 3.1) < 0.8) {
+      const w2 = Math.round(rand(100, 165));
+      game.plats.push(avoid({ x: Math.round(p.x + rand(-40, 90)), y: lv[1] + Math.round(rand(-8, 8)), w: w2, h: PLAT_H() }));
     }
   }
+  const n3 = lv.length > 2 ? 1 + (game.stageIdx % 2) : 0;
+  for (let i = 0; i < n3; i++) {
+    const w3 = Math.round(rand(90, 150));
+    const cx = ww * (i + 1) / (n3 + 1) + rand(-50, 50);
+    game.plats.push(avoid({ x: Math.round(cx - w3 / 2), y: lv[2] + Math.round(rand(-6, 6)), w: w3, h: PLAT_H() }));
+  }
   const nw = 1 + (game.stageIdx % 2) + (game.stageMap > 2 ? 1 : 0);
+  const wTop = () => Math.floor(clamp(JUMP_MAX * rand(0.42, 0.62), 56, JUMP_MAX * 0.62));
   for (let i = 0; i < nw; i++) {
-    const wh = Math.round(clamp(JUMP_MAX * rand(0.42, 0.58), 56, 80));
+    const kind = ['ground', 'hang', 'plat'][(i + game.stageIdx) % 3];
     const t = nw === 1 ? hash01(game.stageIdx * 7.7 + 1.3) : i / (nw - 1);
-    const wx = ww * (0.18 + 0.64 * t) + rand(-60, 60);
-    game.walls.push({ x: clamp(wx, 100, ww - 100), w: 18, h: wh });
+    let wx = Math.round(clamp(ww * (0.14 + 0.72 * t) + rand(-40, 40), 40, ww - 66));
+    if (Math.abs(wx + 13 - ww / 2) < 70) wx = wx < ww / 2 ? Math.round(ww / 2 - 90) : Math.round(ww / 2 + 90);
+    if (kind === 'hang') {
+      const depth = Math.round(clamp(rand(0.35, 0.6) * gy, 80, gy - 160));
+      game.walls.push({ x: wx, y: -24, w: 26, h: depth + 24, hang: true });
+    } else if (kind === 'plat' && game.plats.length) {
+      const p = game.plats[Math.floor(hash01(game.stageIdx * 5.9 + i * 2.3) * game.plats.length)];
+      const h = wTop();
+      game.walls.push({ x: clamp(wx, p.x + 6, Math.max(p.x + 6, p.x + p.w - 32)), y: p.y - h, w: 26, h });
+    } else {
+      const h = wTop();
+      game.walls.push({ x: wx, y: gy - h, w: 26, h });
+    }
   }
 }
 // Paredes bloqueiam inimigos terrestres (elites/mini-BOSS arrebentam a cobertura)
 function wallStops(e, nx){
   if (!game.walls || e.elite || e.isMini) return false;
-  for (const wl of game.walls)
-    if (e.y + e.r > groundY() - wl.h + 8 && nx > wl.x - 6 && nx < wl.x + wl.w + 6) return true;
+  for (const wl of game.walls) {
+    const wy = wallTop(wl);
+    if (e.y + e.r > wy + 8 && e.y - e.r < wy + wl.h && nx > wl.x - 6 && nx < wl.x + wl.w + 6) return true;
+  }
   return false;
 }
 function doJump(){
@@ -1496,7 +1528,8 @@ function update(dt){
   const prevY = player.y;
   let nx = clamp(player.x + mx * spd * dt, 16, worldW() - 16);
   for (const wl of (game.walls || [])) {
-    if (player.y + 14 <= groundY() - wl.h) continue;
+    const wy = wallTop(wl);
+    if (player.y + 14 <= wy || player.y - 14 >= wy + wl.h) continue;
     if (nx > wl.x - 12 && nx < wl.x + wl.w + 12) {
       if (player.x <= wl.x - 12) nx = wl.x - 12;
       else if (player.x >= wl.x + wl.w + 12) nx = wl.x + wl.w + 12;
@@ -1509,6 +1542,11 @@ function update(dt){
   else if (player.vy > 0) {
     for (const pl of game.plats) {
       if (player.x > pl.x - 4 && player.x < pl.x + pl.w + 4 && prevY + 14 <= pl.y && player.y + 14 >= pl.y) { player.y = pl.y - 14; player.vy = 0; player.onGround = true; break; }
+    }
+    if (!player.onGround) for (const wl of (game.walls || [])) {
+      const wy = wallTop(wl);
+      if (wy <= 8) continue;
+      if (player.x > wl.x - 4 && player.x < wl.x + wl.w + 4 && prevY + 14 <= wy && player.y + 14 >= wy) { player.y = wy - 14; player.vy = 0; player.onGround = true; break; }
     }
   }
   game.camX = clamp(player.x - W / 2, 0, Math.max(0, worldW() - W));
@@ -1648,7 +1686,7 @@ function update(dt){
     if (b.x < game.camX - 60 || b.x > game.camX + W + 60 || b.y < -60 || b.y > H + 60) b.life = 0;
     if (b.life <= 0) continue;
     if (b.age > 0.06) for (const wl of (game.walls || [])) {
-      if (b.x > wl.x && b.x < wl.x + wl.w && b.y > groundY() - wl.h) { b.life = 0; burst(b.x, b.y, '#cfd8dc', 2, 90); break; }
+      if (b.x > wl.x && b.x < wl.x + wl.w && b.y > wallTop(wl) && b.y < wallTop(wl) + wl.h) { b.life = 0; burst(b.x, b.y, '#cfd8dc', 2, 90); break; }
     }
     if (b.life <= 0) continue;
     const targets = game.boss && !game.boss.dead ? enemies.concat([game.boss]) : enemies;
@@ -1687,7 +1725,7 @@ function update(dt){
     if (dist2(b.x, b.y, player.x, player.y) < (b.r + player.r) * (b.r + player.r)) { hurtPlayer(b.dmg, { isProj: true }); b.life = 0; }
     if (b.x < game.camX - 40 || b.x > game.camX + W + 40 || b.y < -40 || b.y > H + 40) b.life = 0;
     if (b.life > 0 && b.age > 0.06) for (const wl of (game.walls || [])) {
-      if (b.x > wl.x && b.x < wl.x + wl.w && b.y > groundY() - wl.h) { b.life = 0; burst(b.x, b.y, '#cfd8dc', 2, 90); break; }
+      if (b.x > wl.x && b.x < wl.x + wl.w && b.y > wallTop(wl) && b.y < wallTop(wl) + wl.h) { b.life = 0; burst(b.x, b.y, '#cfd8dc', 2, 90); break; }
     }
   }
   ebullets = ebullets.filter(b => b.life > 0);
@@ -2341,7 +2379,7 @@ function drawTerrain(){
     roundRect(pl.x, pl.y, pl.w, pl.h, 6); ctx.stroke();
   }
   for (const wl of (game.walls || [])) {
-    const wy = gy - wl.h;
+    const wy = wallTop(wl);
     const wg = ctx.createLinearGradient(wl.x, 0, wl.x + wl.w, 0);
     wg.addColorStop(0, th.plat[0]); wg.addColorStop(0.55, th.plat[1]); wg.addColorStop(1, th.plat[0]);
     ctx.fillStyle = wg; roundRect(wl.x, wy, wl.w, wl.h, 4); ctx.fill();
