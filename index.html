@@ -1032,6 +1032,8 @@ function spawnEnemyAt(type, x, y){
     dmg: d.dmg * dmgMul2, color: skin.color, xp: d.xp, frozen: 0, poison: null, flash: 0,
     shootT: rand(1, 2.5), contactT: 0, dead: false, elite: type === 'elite', wig: rand(0, TAU), tele: 0,
   });
+  if (!game.spawnFx) game.spawnFx = [];
+  game.spawnFx.push({ x, y, t: 0.55, max: 0.55, col: type === 'elite' ? '#ff5b9b' : '#7ec0ee' });
 }
 
 function spawnEnemy(type){
@@ -1203,6 +1205,7 @@ function update(dt){
   game.time += dt;
   updateCosmetic(dt);
   game.msgT = Math.max(0, game.msgT - dt);
+  if (game.spawnFx) { for (const f of game.spawnFx) f.t -= dt; game.spawnFx = game.spawnFx.filter(f => f.t > 0); }
   if (game.comboTimer > 0) { game.comboTimer -= dt; if (game.comboTimer <= 0 && game.combo > 0) { game.combo = 0; game.comboBuff = 0; game.nextMilestone = 0; } }
 
   // InputManager: teclado + joystick touch — side-scroller com gravidade e pulo
@@ -1764,6 +1767,15 @@ function render(){
       ctx.globalAlpha = 1;
     }
 
+    for (const f of (game.spawnFx || [])) {
+      const p = 1 - f.t / f.max;
+      ctx.strokeStyle = f.col; ctx.lineWidth = 3;
+      ctx.globalAlpha = f.t / f.max;
+      ctx.beginPath(); ctx.arc(f.x, f.y, 6 + p * 36, 0, TAU); ctx.stroke();
+      ctx.globalAlpha = (f.t / f.max) * 0.5;
+      ctx.beginPath(); ctx.arc(f.x, f.y, 6 + p * 22, 0, TAU); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     for (const e of enemies) drawEnemy(e);
     if (game.boss && !game.boss.dead) drawBoss(game.boss);
 
@@ -1997,6 +2009,15 @@ function drawTerrain(){
       const mx = pl.x + 6 + i * 26 + hash01(pl.x * 0.3 + i * 8.3) * 10;
       ctx.beginPath(); ctx.arc(mx, pl.y + 3, 6, Math.PI, TAU); ctx.fill();
     }
+    ctx.strokeStyle = '#3f9142'; ctx.lineWidth = 2;
+    for (let i = 0; i < Math.floor(pl.w / 60); i++) {
+      const vx = pl.x + 10 + i * 60 + hash01(pl.x * 0.5 + i * 9.7) * 24;
+      const vl = 8 + hash01(pl.x + i * 3.3) * 12;
+      ctx.beginPath(); ctx.moveTo(vx, pl.y + pl.h);
+      ctx.quadraticCurveTo(vx + 3, pl.y + pl.h + vl * 0.6, vx - 1, pl.y + pl.h + vl); ctx.stroke();
+      ctx.fillStyle = '#4db84f';
+      ctx.beginPath(); ctx.arc(vx - 1, pl.y + pl.h + vl, 1.8, 0, TAU); ctx.fill();
+    }
     ctx.strokeStyle = 'rgba(10,14,30,0.5)'; ctx.lineWidth = 2;
     roundRect(pl.x, pl.y, pl.w, pl.h, 6); ctx.stroke();
   }
@@ -2056,7 +2077,7 @@ function drawGroundDecor(th, x, y, seed){
 }
 
 function heroColors(hid){
-  return hid === 'brutus' ? { suit: '#4dc24d', suit2: '#2f8f3a', hair: '#3a2a1a', skin: '#ffd9a0' }
+  return hid === 'brutus' ? { suit: '#d64541', suit2: '#a32e2e', hair: '#ffd45b', skin: '#ffd9a0' }
     : hid === 'sombra' ? { suit: '#7a4dd7', suit2: '#5b35ad', hair: '#ff6bb0', skin: '#ffe3c4' }
     : { suit: '#ffd45b', suit2: '#d9a521', hair: '#8a4a2a', skin: '#f2c894' };
 }
@@ -2207,8 +2228,8 @@ function drawEnemy(e){
     ctx.strokeStyle = 'rgba(10,14,30,0.5)'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.25)';
     ctx.beginPath(); ctx.ellipse(e.x, e.y + e.r * 0.35, e.r * 0.4, e.r * 0.28, 0, 0, TAU); ctx.fill();
-    alienEye(e.x, e.y - e.r * 0.15, e.r * 0.34, f, e.elite ? '#ff5b5b' : '#5bf6ff');
-    alienAntennae(e.x, e.y - e.r * 0.25, e.r * 0.9, f);
+    chibiEye(e.x - e.r * 0.28, e.y - e.r * 0.18, e.r * 0.3, f);
+    chibiEye(e.x + e.r * 0.28, e.y - e.r * 0.18, e.r * 0.3, f);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.moveTo(e.x - 3, e.y + e.r * 0.42); ctx.lineTo(e.x - 1.5, e.y + e.r * 0.72); ctx.lineTo(e.x, e.y + e.r * 0.42); ctx.closePath();
     ctx.moveTo(e.x + 3, e.y + e.r * 0.42); ctx.lineTo(e.x + 1.5, e.y + e.r * 0.72); ctx.lineTo(e.x, e.y + e.r * 0.42); ctx.closePath(); ctx.fill();
@@ -2224,8 +2245,12 @@ function drawEnemy(e){
     ctx.fillStyle = 'rgba(255,255,255,0.4)';
     ctx.beginPath(); ctx.arc(e.x - e.r * 0.45, e.y - e.r * 0.55, e.r * 0.18, 0, TAU); ctx.arc(e.x + e.r * 0.35, e.y - e.r * 0.62, e.r * 0.13, 0, TAU); ctx.fill();
     ctx.beginPath(); ctx.moveTo(e.x - 3.5, e.y - e.r * 0.95); ctx.quadraticCurveTo(e.x, e.y - e.r - 9, e.x + 3.5, e.y - e.r * 0.95); ctx.closePath(); ctx.fill();
-    alienEye(e.x, e.y + e.r * 0.28, e.r * 0.3, f, e.elite ? '#ff5b5b' : '#5bf6ff');
-    alienAntennae(e.x, e.y - e.r * 0.55, e.r * 0.75, f);
+    chibiEye(e.x - f * e.r * 0.28, e.y + e.r * 0.28, e.r * 0.26, f);
+    chibiEye(e.x + f * e.r * 0.32, e.y + e.r * 0.28, e.r * 0.26, f);
+    ctx.fillStyle = 'rgba(70,200,255,0.32)';
+    roundRect(e.x - e.r * 0.62, e.y + e.r * 0.02, e.r * 1.24, e.r * 0.44, e.r * 0.2); ctx.fill();
+    ctx.strokeStyle = 'rgba(30,120,180,0.55)'; ctx.lineWidth = 1.4;
+    roundRect(e.x - e.r * 0.62, e.y + e.r * 0.02, e.r * 1.24, e.r * 0.44, e.r * 0.2); ctx.stroke();
     ctx.strokeStyle = '#1a1030'; ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.arc(e.x, e.y + e.r * 0.6, e.r * 0.18, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
   } else if (e.kind === 'exploder') {
@@ -2238,8 +2263,8 @@ function drawEnemy(e){
     ctx.strokeStyle = '#5a3a12'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(e.x, e.y - e.r); ctx.quadraticCurveTo(e.x + 4, e.y - e.r - 8, e.x + 8, e.y - e.r - 6); ctx.stroke();
     if (e.tele > 0) { ctx.fillStyle = Math.sin(game.time * 40) > 0 ? '#ffffff' : '#ff9b3d'; ctx.beginPath(); ctx.arc(e.x + 8, e.y - e.r - 6, 3.5, 0, TAU); ctx.fill(); }
-    alienEye(e.x, e.y - 2, 3.2, f, '#ff9b3d');
-    alienAntennae(e.x, e.y - e.r * 0.3, e.r * 0.7, f, '#ff9b3d');
+    chibiEye(e.x - 4.5, e.y - 2, 2.9, f);
+    chibiEye(e.x + 4.5, e.y - 2, 2.9, f);
     ctx.strokeStyle = '#1a1030'; ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.moveTo(e.x - 7.5, e.y - 6.5); ctx.lineTo(e.x - 2, e.y - 4.5); ctx.moveTo(e.x + 7.5, e.y - 6.5); ctx.lineTo(e.x + 2, e.y - 4.5); ctx.stroke();
     ctx.strokeStyle = '#1a1030'; ctx.lineWidth = 1.2;
@@ -2259,8 +2284,12 @@ function drawEnemy(e){
       ctx.beginPath(); ctx.moveTo(e.x - e.r * 0.5, e.y - e.r * 0.8); ctx.lineTo(e.x - e.r * 0.75, e.y - e.r - 9); ctx.lineTo(e.x - e.r * 0.15, e.y - e.r * 0.9); ctx.closePath(); ctx.fill();
       ctx.beginPath(); ctx.moveTo(e.x + e.r * 0.5, e.y - e.r * 0.8); ctx.lineTo(e.x + e.r * 0.75, e.y - e.r - 9); ctx.lineTo(e.x + e.r * 0.15, e.y - e.r * 0.9); ctx.closePath(); ctx.fill();
     }
-    alienEye(e.x + f * e.r * 0.35, e.y - e.r * 0.15, e.r * 0.32, f, e.elite || e.isMini ? '#ff5b5b' : '#5bf6ff');
-    alienAntennae(e.x + f * e.r * 0.2, e.y, e.r, f, e.elite || e.isMini ? '#ff5b5b' : '#5bf6ff');
+    chibiEye(e.x - f * e.r * 0.16 + f * e.r * 0.2, e.y - e.r * 0.15, e.r * 0.26, f);
+    chibiEye(e.x + f * e.r * 0.55, e.y - e.r * 0.15, e.r * 0.26, f);
+    ctx.fillStyle = 'rgba(20,24,40,0.85)';
+    roundRect(e.x - e.r * 0.55, e.y + e.r * 0.38, e.r * 1.1, e.r * 0.4, e.r * 0.18); ctx.fill();
+    ctx.fillStyle = 'rgba(255,107,176,0.9)';
+    ctx.fillRect(e.x + f * e.r * 0.5, e.y + e.r * 0.52, f * e.r * 0.28, e.r * 0.1);
     if (e.elite || e.isMini) {
       ctx.strokeStyle = '#1a1030'; ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.moveTo(e.x - e.r * 0.4, e.y - e.r * 0.55); ctx.lineTo(e.x - e.r * 0.05, e.y - e.r * 0.4); ctx.moveTo(e.x + e.r * 0.75, e.y - e.r * 0.55); ctx.lineTo(e.x + e.r * 0.4, e.y - e.r * 0.4); ctx.stroke();
@@ -2271,6 +2300,9 @@ function drawEnemy(e){
   if (e.hp < e.maxhp) {
     ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(e.x - e.r, e.y - e.r - 8, e.r * 2, 3);
     ctx.fillStyle = '#ff5b5b'; ctx.fillRect(e.x - e.r, e.y - e.r - 8, e.r * 2 * clamp(e.hp / e.maxhp, 0, 1), 3);
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(Math.ceil(e.hp), e.x, e.y - e.r - 12);
+    ctx.textAlign = 'left';
   }
   // Indicador sutil do alvo atual da mira automática
   if (findTarget() === e) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 6, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
@@ -2528,9 +2560,18 @@ function drawLevelUp(){
   for (let i = 0; i < 3; i++) {
     const c = game.choices[i];
     const x = x0 + i * (cw + gap);
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.fillRect(x, y0, cw, ch);
-    ctx.strokeStyle = '#2a3552'; ctx.lineWidth = 2; ctx.strokeRect(x, y0, cw, ch);
+    const cx = x + cw / 2, cy = y0 + ch / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, y0);
+    ctx.lineTo(x + cw, y0 + ch * 0.25);
+    ctx.lineTo(x + cw, y0 + ch * 0.75);
+    ctx.lineTo(cx, y0 + ch);
+    ctx.lineTo(x, y0 + ch * 0.75);
+    ctx.lineTo(x, y0 + ch * 0.25);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(126,192,238,0.18)'; ctx.fill();
+    ctx.strokeStyle = '#2e5c8a'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.strokeStyle = 'rgba(126,192,238,0.35)'; ctx.lineWidth = 1; ctx.stroke();
     let name, desc, cat, lvl;
     if (c === '__heal') { name = 'Cura Total'; desc = 'Restaura todo o HP.'; cat = 'Defensiva'; lvl = 0; }
     else if (c === '__gold') { name = 'Bolsa de Moedas'; desc = '+50 moedas.'; cat = 'Utilitária'; lvl = 0; }
@@ -2538,15 +2579,18 @@ function drawLevelUp(){
       name = SKILLS[c].name; desc = SKILLS[c].desc((owned[c] || 0) + 1); cat = SKILLS[c].cat; lvl = (owned[c] || 0) + 1;
     }
     ctx.fillStyle = CAT_COLOR[cat];
-    ctx.fillRect(x, y0, cw, 6);
+    ctx.fillRect(x + 18, y0 + ch * 0.3 - 11, cw - 36, 3);
     ctx.font = 'bold 11px monospace'; ctx.textAlign = 'left';
-    ctx.fillText(cat.toUpperCase() + (lvl ? ' · NV ' + lvl : ''), x + 14, y0 + 26);
+    ctx.fillText(cat.toUpperCase() + (lvl ? ' · NV ' + lvl : ''), x + 18, y0 + ch * 0.3 + 12);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 17px monospace';
-    ctx.fillText(name, x + 14, y0 + 52);
+    ctx.fillText(name, x + 18, y0 + ch * 0.44);
     ctx.fillStyle = '#9fb0d0'; ctx.font = '12px monospace';
-    wrapText(desc, x + 14, y0 + 78, cw - 28, 16);
-    ctx.fillStyle = '#5a6480'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'right';
-    ctx.fillText('[' + (i + 1) + ']', x + cw - 12, y0 + ch - 12);
+    wrapText(desc, x + 18, y0 + ch * 0.56, cw - 40, 15);
+    ctx.fillStyle = 'rgba(46,92,138,0.95)';
+    ctx.beginPath(); ctx.arc(cx, y0 + ch - 2, 12, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#bfe3ff'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+    ctx.fillText('' + (i + 1), cx, y0 + ch + 2);
+    ctx.textAlign = 'left';
   }
 }
 
