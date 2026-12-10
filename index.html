@@ -1550,7 +1550,7 @@ function update(dt){
     }
   }
   game.camX = clamp(player.x - W / 2, 0, Math.max(0, worldW() - W));
-  player.trail.push({ x: player.x, y: player.y, t: 0.25 });
+  if (player.dodgeT > 0 || !player.onGround || Math.abs(mx) > 0.1) player.trail.push({ x: player.x, y: player.y, t: 0.25 });
   for (const t of player.trail) t.t -= dt;
   player.trail = player.trail.filter(t => t.t > 0);
   if (player.dodgeT > 0 && Math.random() < 0.5) burst(player.x, player.y, '#9be8ff', 1, 60);
@@ -2590,12 +2590,6 @@ function drawHeroFigure(x, y, sc, hid, face, walk, air){
   }
   chibiEye(x + f * 2.5 * sc, hy + 0.5 * sc, 1.9 * sc, f);
   chibiEye(x + f * 5.9 * sc, hy + 0.5 * sc, 1.5 * sc, f);
-  if (hid === 'brutus') {
-    ctx.fillStyle = '#141824';
-    ctx.beginPath(); ctx.arc(x - f * 0.6 * sc, hy + 0.4 * sc, 2.1 * sc, 0, TAU); ctx.fill();
-    ctx.strokeStyle = '#141824'; ctx.lineWidth = Math.max(1.2, 0.9 * sc);
-    ctx.beginPath(); ctx.moveTo(x - f * 6.8 * sc, hy - 2.2 * sc); ctx.lineTo(x + f * 7.2 * sc, hy - 0.5 * sc); ctx.stroke();
-  }
   ctx.fillStyle = 'rgba(255,255,255,0.6)';
   roundRect(x - 4.2 * sc + f * 0.8 * sc, hy - 1.7 * sc, 4.8 * sc, 1.2 * sc, 0.6 * sc); ctx.fill();
   ctx.strokeStyle = '#1a1030'; ctx.lineWidth = Math.max(1, 0.7 * sc);
@@ -2634,7 +2628,7 @@ function drawSpriteImg(key, x, y, h, bottom, flip){
 }
 function drawPlayer(){
   const p = player;
-  for (const t of p.trail) { ctx.globalAlpha = t.t * 1.2; ctx.fillStyle = '#4de3ff'; ctx.beginPath(); ctx.arc(t.x, t.y, p.r * 0.7, 0, TAU); ctx.fill(); }
+  for (const t of p.trail) { ctx.globalAlpha = t.t * 0.8; ctx.fillStyle = '#4de3ff'; ctx.beginPath(); ctx.arc(t.x, t.y, p.r * 0.55, 0, TAU); ctx.fill(); }
   ctx.globalAlpha = 1;
   if (p.dodgeT > 0 || p.iframe > 0) ctx.globalAlpha = 0.45 + 0.3 * Math.sin(game.time * 40);
   // Sprite PNG (se existir) ou figura vetorial — ambos ancorados na base do colisor (y + r)
