@@ -177,9 +177,53 @@ const RARITIES = [
   { name: 'Épico',    color: '#c05bff', mul: 2.1 },
   { name: 'Lendário', color: '#ffd45b', mul: 2.8 },
 ];
-const WEAPON_NAMES = ['Pistola', 'Arco', 'Rifle', 'Besta', 'Canhão de Plasma'];
+// Tipos de arma com comportamentos próprios (GDD 4.4): não apenas atributos
+const WEAPON_TYPES = {
+  pistol:  { name: 'Pistola',             desc: 'Equilibrada',                          dmg: 1,    atkspd: 1,    range: 1,    projspd: 1,    pellets: 1, spread: 0 },
+  smg:     { name: 'Metralhadora',        desc: 'Cadência altíssima, dano baixo',       dmg: 0.55, atkspd: 1.6,  range: 0.85, projspd: 1.1,  pellets: 1, spread: 0 },
+  shotgun: { name: 'Escopeta',            desc: '3 tiros espalhados, alcance curto',    dmg: 0.5,  atkspd: 0.7,  range: 0.6,  projspd: 0.9,  pellets: 3, spread: 0.22 },
+  sniper:  { name: 'Sniper',              desc: 'Alcance enorme, dano altíssimo, tiro lento', dmg: 2.5, atkspd: 0.45, range: 1.7, projspd: 1.3, pellets: 1, spread: 0 },
+  bow:     { name: 'Arco',                desc: 'Dano alto, projétil perfurante',       dmg: 1.2,  atkspd: 0.8,  range: 1.15, projspd: 0.85, pellets: 1, spread: 0, pierce: 1 },
+  plasma:  { name: 'Canhão de Plasma',    desc: 'Projétil grande com explosão em área', dmg: 1.1,  atkspd: 0.75, range: 1,    projspd: 0.8,  pellets: 1, spread: 0, projR: 7, blast: 0.06 },
+};
+const WEAPON_TYPE_KEYS = Object.keys(WEAPON_TYPES);
+const WEAPON_NAMES_BY_TYPE = {
+  pistol:  ['Pistola Padrão', 'Revólver Tático', 'Pistola Dupla'],
+  smg:     ['Metralhadora Leve', 'Submetralhadora', 'Metralhadora Vetorial'],
+  shotgun: ['Escopeta Serrada', 'Escopeta Dupla', 'Canhão de Tambor'],
+  sniper:  ['Rifle Sniper', 'Fuzil de Precisão', 'Sniper Magnética'],
+  bow:     ['Arco Composto', 'Besta Leve', 'Arco Longo'],
+  plasma:  ['Canhão de Plasma', 'Lança-Pulsos', 'Emissor Íon'],
+};
 const ARMOR_NAMES = ['Jaqueta', 'Colete', 'Armadura de Placas', 'Manto Rúnico'];
+// Tipos de armadura: peso muda HP e mobilidade (GDD 4.1/4.4)
+const ARMOR_TYPES = {
+  leve:   { name: 'Leve',   desc: 'Menos HP, +8% velocidade',                    hp: 0.85, spd: 1.08 },
+  media:  { name: 'Média',  desc: 'Equilibrada',                                 hp: 1,    spd: 1 },
+  pesada: { name: 'Pesada', desc: 'Muito HP, -8% velocidade',                    hp: 1.5,  spd: 0.92 },
+  runica: { name: 'Rúnica', desc: 'Cura +1% do HP ao abater',                    hp: 0.9,  spd: 1, regen: 0.01 },
+};
+const ARMOR_ATYPE_BY_NAME = { 'Jaqueta': 'leve', 'Colete': 'media', 'Armadura de Placas': 'pesada', 'Manto Rúnico': 'runica' };
 const ACC_NAMES = ['Anel', 'Amuleto', 'Broche', 'Talismã'];
+// Compatibilidade: itens salvos antes dos tipos recebem tipo inferido pelo nome
+const WEAPON_WTYPE_BY_NAME = { 'Pistola': 'pistol', 'Arco': 'bow', 'Rifle': 'sniper', 'Besta': 'bow', 'Canhão de Plasma': 'plasma' };
+function weaponWType(w){ if (!w) return 'pistol'; if (w.wtype && WEAPON_TYPES[w.wtype]) return w.wtype; return WEAPON_WTYPE_BY_NAME[w.name] || 'pistol'; }
+function armorAType(a){ if (!a) return 'media'; if (a.atype && ARMOR_TYPES[a.atype]) return a.atype; return ARMOR_ATYPE_BY_NAME[a.name] || 'media'; }
+// Bônus extras progressivos por raridade (além do atributo base maior)
+function rarityBonusText(it){
+  const p = [];
+  if (it.type === 'weapon') {
+    if (it.rar >= 1) p.push('+' + Math.round(6 * it.rar) + '% de cadência');
+    if (it.rar >= 2) p.push('perfura +1');
+    if (it.rar >= 3) p.push('ricocheteia +1 · +5% de crítico');
+    if (it.rar >= 4) p.push('tiro explosivo a cada 5 tiros');
+  } else if (it.type === 'armor') {
+    if (it.rar >= 2) p.push('-5% de dano de projéteis');
+    if (it.rar >= 3) p.push('-10% de dano de projéteis');
+    if (it.rar >= 4) p.push('cura +2% do HP ao abater');
+  } else if (it.rar >= 4) p.push('bônus especial reforçado');
+  return p.length ? 'Bônus de raridade: ' + p.join(' · ') : 'Sem bônus de raridade (funda itens para evoluir)';
+}
 
 // Conjuntos (GDD 4.5): 2 peças do mesmo conjunto = bônus menor; 3 peças = bônus maior
 const SETS = {
@@ -242,21 +286,52 @@ function pickRarity(){
   if (r < 50) return 0; if (r < 78) return 1; if (r < 92) return 2; if (r < 98) return 3; return 4;
 }
 function makeItem(type, rar){
-  const names = type === 'weapon' ? WEAPON_NAMES : type === 'armor' ? ARMOR_NAMES : ACC_NAMES;
-  const it = { id: newId(), type, rar, lvl: 1, evolved: false,
-    name: names[Math.floor(Math.random() * names.length)],
+  const it = { id: newId(), type, rar, lvl: 1, evolved: false, name: '',
     special: type === 'acc' ? (rar >= 2 ? pick(['crit', 'magnet', 'cure10', 'shieldLow']) : pick(['crit', 'magnet'])) : null,
     set: Math.random() < 0.6 ? SET_KEYS[Math.floor(Math.random() * SET_KEYS.length)] : null };
+  if (type === 'weapon') {
+    const flat = WEAPON_TYPE_KEYS.length * 3;
+    const k = Math.floor(Math.random() * flat);
+    it.wtype = WEAPON_TYPE_KEYS[Math.floor(k / 3)];
+    it.name = WEAPON_NAMES_BY_TYPE[it.wtype][k % 3];
+  } else if (type === 'armor') {
+    it.name = ARMOR_NAMES[Math.floor(Math.random() * ARMOR_NAMES.length)];
+    it.atype = ARMOR_ATYPE_BY_NAME[it.name];
+  } else {
+    it.name = ACC_NAMES[Math.floor(Math.random() * ACC_NAMES.length)];
+  }
   return it;
 }
 function itemMaxLvl(it){ return 10 * (it.rar + 1); }
 function upgradeCost(it){ return 20 * it.lvl * (it.rar + 1); }
 function starCost(st){ return (st + 1) * 5; }
-function itemDmg(it){ if (!it) return 8; let d = 8 * RARITIES[it.rar].mul * (1 + 0.12 * (it.lvl - 1)); if (it.evolved) d *= 1.8; return d; }
-function itemHp(it){ if (!it) return 0; return Math.round(20 * RARITIES[it.rar].mul * (1 + 0.15 * (it.lvl - 1))); }
+function itemDmg(it){
+  if (!it) return 8;
+  let d = 8 * RARITIES[it.rar].mul * (1 + 0.12 * (it.lvl - 1));
+  if (it.type === 'weapon') d *= WEAPON_TYPES[weaponWType(it)].dmg;
+  if (it.evolved) d *= 1.8;
+  return d;
+}
+function itemHp(it){
+  if (!it) return 0;
+  let hp = 20 * RARITIES[it.rar].mul * (1 + 0.15 * (it.lvl - 1));
+  if (it.type === 'armor') hp *= ARMOR_TYPES[armorAType(it)].hp;
+  return Math.round(hp);
+}
+function itemTypeLabel(it){
+  if (it.type === 'weapon') return WEAPON_TYPES[weaponWType(it)].name;
+  if (it.type === 'armor') return 'Armadura ' + ARMOR_TYPES[armorAType(it)].name;
+  return 'Acessório';
+}
+function itemTypeShort(it){
+  if (it.type === 'weapon') return { pistol: 'PISTOLA', smg: 'METR.', shotgun: 'ESCOP.', sniper: 'SNIPER', bow: 'ARCO', plasma: 'PLASMA' }[weaponWType(it)];
+  if (it.type === 'armor') return 'ARM. ' + ARMOR_TYPES[armorAType(it)].name.toUpperCase().slice(0, 6);
+  return 'ACESS.';
+}
 function itemDesc(it){
   if (it.type === 'weapon') {
-    const parts = ['Dano ' + Math.round(itemDmg(it))];
+    const wt = WEAPON_TYPES[weaponWType(it)];
+    const parts = [wt.desc, 'Dano ' + Math.round(itemDmg(it))];
     if (it.rar >= 2) parts.push('perfura +1');
     if (it.rar >= 3) parts.push('ricocheteia +1');
     if (it.rar >= 4) parts.push('a cada 5 tiros, tiro explosivo');
@@ -264,7 +339,9 @@ function itemDesc(it){
     return parts.join(' · ');
   }
   if (it.type === 'armor') {
-    const parts = ['+' + itemHp(it) + ' HP máx.'];
+    const at = ARMOR_TYPES[armorAType(it)];
+    const parts = [at.desc, '+' + itemHp(it) + ' HP máx.'];
+    if (it.rar >= 2) parts.push('-5% dano de projéteis');
     if (it.rar >= 3) parts.push('-10% dano de projéteis');
     return parts.join(' · ');
   }
@@ -287,6 +364,8 @@ function defaultMeta(){
     rankings: { rooms: 0, score: 0, combo: 0 },
     bestiary: {}, achv: {}, stats: { runs: 0, bestCombo: 0 }, talents: {} };
   m.eq.weapon = makeItem('weapon', 0);
+  m.eq.weapon.wtype = 'pistol';
+  m.eq.weapon.name = WEAPON_NAMES_BY_TYPE.pistol[0];
   return m;
 }
 function saveMeta(){ try { localStorage.setItem('autostrike_meta2', JSON.stringify(meta)); } catch (e) {} }
@@ -758,7 +837,32 @@ function recalcStats(){
   s.armor -= 0.03 * talentLv('tarm');
   s.healKill += 0.02 * talentLv('theal');
   s.shieldPct += 0.06 * talentLv('tshl');
-  player.speed = heroDef().spd * (1 + 0.08 * L('speed')) * (1 + 0.04 * talentLv('tspd'));
+  // Características por tipo de arma (GDD 4.4): mudam a forma de atirar
+  if (w) {
+    const wt = WEAPON_TYPES[weaponWType(w)];
+    s.dmg *= wt.dmg;
+    s.atkspd *= wt.atkspd;
+    s.range *= wt.range;
+    s.projspd *= wt.projspd;
+    if (wt.projR) s.projR = wt.projR;
+    if (wt.blast) s.blast += wt.blast;
+    if (wt.pierce) s.pierce += wt.pierce;
+    s.wPellets = wt.pellets || 1;
+    s.wSpread = wt.spread || 0;
+  }
+  // Bônus extras progressivos por raridade (GDD 4.2)
+  if (w) {
+    if (w.rar >= 1) s.atkspd *= 1 + 0.06 * w.rar;
+    if (w.rar >= 3) s.crit += 0.05;
+  }
+  if (a) {
+    const at = ARMOR_TYPES[armorAType(a)];
+    if (at.regen) s.healKill += at.regen;
+    if (a.rar >= 2 && s.projArmor < 0.05) s.projArmor = 0.05;
+    if (a.rar >= 3) s.projArmor = 0.10;
+    if (a.rar >= 4) s.healKill += 0.02;
+  }
+  player.speed = heroDef().spd * (1 + 0.08 * L('speed')) * (1 + 0.04 * talentLv('tspd')) * (a ? (ARMOR_TYPES[armorAType(a)].spd || 1) : 1);
   player.maxDodge = 1 + L('dodge') + (meta.selHero === 'brutus' && hero().stars >= 5 ? 1 : 0);
   player.heatMax = 10 + (meta.selHero === 'vetes' && hero().stars >= 3 ? 3 : 0);
   const newMax = Math.round((heroHp() + itemHp(a)) * (act && act.id === 'guardiao' ? 1.15 : 1) * (1 + 0.08 * talentLv('thp')));
@@ -814,15 +918,17 @@ function fire(){
   player.shotCount++;
   player.flashT = 0.07;
   const boomShot = w && w.rar >= 4 && player.shotCount % 5 === 0;
-  const n = player.buffs.rapid > 0 ? 3 : 1;
-  const spread = n > 1 ? 0.14 : 0;
+  const rapid = player.buffs.rapid > 0;
+  const pellets = s.wPellets || 1;
+  const n = Math.max(rapid ? 3 : 1, pellets);
+  const spread = pellets > 1 ? (s.wSpread || 0.22) : (n > 1 ? 0.14 : 0);
   for (let i = 0; i < n; i++) {
     const a = Math.atan2(dy, dx) + (i - (n - 1) / 2) * spread;
     bullets.push({
       x: player.x + Math.cos(a) * 16, y: player.y + Math.sin(a) * 16,
       vx: Math.cos(a) * s.projspd, vy: Math.sin(a) * s.projspd,
       dmg: s.dmg * dmgMul() * proxMul, pierce: s.pierce, bounce: s.bounce,
-      hit: new Set(), life: 1.2, r: s.projR, boom: boomShot, gu: false,
+      hit: new Set(), life: 1.2, r: s.projR, boom: boomShot && i === 0, gu: false,
     });
   }
   // Mecânica do Assassino: após esquivar, crítico garantido + perfura 2
@@ -2464,18 +2570,21 @@ function drawItemIcon(it, cx, cy, s){
   const col = RARITIES[it.rar].color;
   ctx.save(); ctx.translate(cx, cy); ctx.scale(s / 24, s / 24);
   if (it.type === 'weapon') {
-    const idx = Math.max(0, WEAPON_NAMES.indexOf(it.name));
+    const t = weaponWType(it);
     ctx.fillStyle = col;
     if (it.evolved) { ctx.fillRect(-12, -3, 22, 6); ctx.fillStyle = '#c05bff'; ctx.beginPath(); ctx.arc(13, 0, 4, 0, TAU); ctx.fill(); }
-    else if (idx === 0) { ctx.fillRect(-10, -3, 14, 5); ctx.fillRect(-8, 2, 5, 8); }
-    else if (idx === 1) { ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-10, -10); ctx.quadraticCurveTo(6, 0, -10, 10); ctx.stroke(); ctx.strokeStyle = '#e8f6ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-10, -10); ctx.lineTo(-10, 10); ctx.stroke(); }
-    else if (idx === 2) { ctx.fillRect(-13, -2.5, 24, 5); ctx.fillRect(-13, 2, 7, 5); ctx.fillRect(2, -6, 7, 3); }
-    else if (idx === 3) { ctx.fillRect(-12, -2, 20, 4); ctx.fillRect(-4, -10, 4, 20); }
+    else if (t === 'pistol') { ctx.fillRect(-10, -3, 14, 5); ctx.fillRect(-8, 2, 5, 8); }
+    else if (t === 'smg') { ctx.fillRect(-11, -3, 20, 5); ctx.fillRect(-7, 2, 5, 8); ctx.fillRect(3, -6, 7, 3); }
+    else if (t === 'shotgun') { ctx.fillRect(-13, -3, 22, 6); ctx.fillRect(-9, 2, 5, 8); ctx.fillStyle = '#e8f6ff'; ctx.fillRect(6, -2.5, 4, 5); }
+    else if (t === 'sniper') { ctx.fillRect(-13, -2.5, 24, 5); ctx.fillRect(-13, 2, 7, 5); ctx.fillRect(2, -6, 7, 3); ctx.fillStyle = '#e8f6ff'; ctx.fillRect(9, -1.5, 4, 3); }
+    else if (t === 'bow') { ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-10, -10); ctx.quadraticCurveTo(6, 0, -10, 10); ctx.stroke(); ctx.strokeStyle = '#e8f6ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-10, -10); ctx.lineTo(-10, 10); ctx.stroke(); }
     else { ctx.fillRect(-12, -5, 20, 10); ctx.fillStyle = '#9bf6ff'; ctx.beginPath(); ctx.arc(11, 0, 4, 0, TAU); ctx.fill(); }
   } else if (it.type === 'armor') {
     ctx.fillStyle = col;
     ctx.beginPath(); ctx.moveTo(-11, -9); ctx.lineTo(11, -9); ctx.lineTo(13, -2); ctx.lineTo(13, 6); ctx.lineTo(0, 12); ctx.lineTo(-13, 6); ctx.lineTo(-13, -2); ctx.closePath(); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(-3, -9, 6, 12);
+    if (armorAType(it) === 'pesada') { ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(-9, -4, 18, 3); ctx.fillRect(-9, 2, 18, 3); }
+    else if (armorAType(it) === 'runica') { ctx.fillStyle = '#c05bff'; ctx.beginPath(); ctx.arc(0, 0, 3.5, 0, TAU); ctx.fill(); }
   } else {
     ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 2, 9, 0, TAU); ctx.stroke();
     ctx.fillStyle = { crit: '#ff5b9b', magnet: '#5bc8ff', cure10: '#5bff8a', shieldLow: '#ffd45b' }[it.special] || '#ffffff';
@@ -3307,7 +3416,7 @@ function drawTabGear(){
     if (it) drawItemIcon(it, sx + 26, 152, 32);
     ctx.fillStyle = it ? RARITIES[it.rar].color : '#5a6480'; ctx.font = 'bold 11px monospace';
     ctx.fillText(it ? it.name.slice(0, 9) + (it.evolved ? ' ⚡' : '') : '—', sx + 48, 148);
-    if (it) { ctx.fillStyle = '#9fb0d0'; ctx.font = '10px monospace'; ctx.fillText('Nv.' + it.lvl + '/' + itemMaxLvl(it), sx + 48, 166); uiRects.push({ x: sx, y: 116, w: 170, h: 76, fn: () => { meta.selItem = it.id; } }); }
+    if (it) { ctx.fillStyle = '#9fb0d0'; ctx.font = '9px monospace'; ctx.fillText(itemTypeLabel(it) + ' · Nv.' + it.lvl + '/' + itemMaxLvl(it), sx + 48, 166); uiRects.push({ x: sx, y: 116, w: 170, h: 76, fn: () => { meta.selItem = it.id; } }); }
     sx += 180;
   }
   const act = activeSet();
@@ -3332,7 +3441,7 @@ function drawTabGear(){
     ctx.fillStyle = RARITIES[it.rar].color; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
     ctx.fillText(it.name.slice(0, 12), ix + tile / 2, iy + 52);
     ctx.fillStyle = '#9fb0d0'; ctx.font = '9px monospace';
-    ctx.fillText({ weapon: 'ARMA', armor: 'ARMAD.', acc: 'ACESS.' }[it.type] + ' Nv.' + it.lvl, ix + tile / 2, iy + 65);
+    ctx.fillText(itemTypeShort(it) + ' · Nv.' + it.lvl, ix + tile / 2, iy + 65);
     if (it.set) { ctx.fillStyle = SETS[it.set].color; ctx.fillText('◆ ' + SETS[it.set].name, ix + tile / 2, iy + 78); }
     ctx.textAlign = 'left';
     uiRects.push({ x: ix, y: iy, w: tile, h: tile, fn: () => { meta.selItem = it.id; } });
@@ -3352,7 +3461,9 @@ function drawTabGear(){
     if (sel.set) { ctx.fillStyle = SETS[sel.set].color; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'right'; ctx.fillText('◆ Conjunto: ' + SETS[sel.set].name, W - 34, py + 26); ctx.textAlign = 'left'; }
     drawItemIcon(sel, W - 60, py + 62, 46);
     ctx.fillStyle = '#9fb0d0'; ctx.font = '12px monospace';
-    ctx.fillText(itemDesc(sel), 34, py + 48);
+    ctx.fillText(itemTypeLabel(sel) + ' · ' + itemDesc(sel), 34, py + 48);
+    ctx.fillStyle = '#5bc8ff'; ctx.font = '10px monospace';
+    ctx.fillText(rarityBonusText(sel), 34, py + 62);
     const by = py + 68, bw2 = Math.min(190, (W - 80) / 4 - 10);
     uiBtn(34, by, bw2, 40, isEquipped(sel) ? 'EQUIPADO' : 'EQUIPAR', () => {
       const slot = sel.type;

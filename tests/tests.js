@@ -950,3 +950,108 @@ test('aba STAGE renderiza 15 estágios + cartões de marco', () => {
   render();
   meta.tab = 'play';
 });
+
+console.log('\n— Tipos de equipamento e raridades (GDD 4.2/4.4) —');
+test('makeItem atribui tipo de arma válido, nome do pool e armadura com peso', () => {
+  for (let i = 0; i < 60; i++) {
+    const w = makeItem('weapon', 2);
+    assert.ok(WEAPON_TYPES[w.wtype], 'wtype válido: ' + w.wtype);
+    assert.ok(WEAPON_NAMES_BY_TYPE[w.wtype].includes(w.name), 'nome pertence ao pool do tipo');
+    const a = makeItem('armor', 1);
+    assert.ok(ARMOR_TYPES[a.atype], 'atype válido: ' + a.atype);
+  }
+});
+test('Metralhadora atira mais rápido e com menos dano que a Pistola', () => {
+  reseed(71);
+  meta.talents = {};
+  startStage(1, 0);
+  const setW = (t) => { meta.eq.weapon = makeItem('weapon', 0); meta.eq.weapon.wtype = t; meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE[t][0]; recalcStats(); };
+  setW('pistol');
+  const p = { atk: player.stats.atkspd, dmg: player.stats.dmg };
+  setW('smg');
+  assert.ok(player.stats.atkspd > p.atk * 1.5, 'cadência smg ' + player.stats.atkspd.toFixed(2) + ' > pistola ' + p.atk.toFixed(2) + ' x1.5');
+  assert.ok(player.stats.dmg < p.dmg * 0.6, 'dano smg menor que pistola');
+  meta.eq.weapon = makeItem('weapon', 0); meta.eq.weapon.wtype = 'pistol'; meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE.pistol[0];
+  recalcStats();
+});
+test('Sniper tem alcance e dano muito maiores, cadência lenta', () => {
+  reseed(73);
+  startStage(1, 0);
+  const setW = (t) => { meta.eq.weapon = makeItem('weapon', 0); meta.eq.weapon.wtype = t; meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE[t][0]; recalcStats(); };
+  setW('pistol');
+  const p = { atk: player.stats.atkspd, dmg: player.stats.dmg, range: player.stats.range, proj: player.stats.projspd };
+  setW('sniper');
+  assert.ok(player.stats.range > p.range * 1.6, 'alcance sniper ' + player.stats.range.toFixed(0) + ' > pistola x1.6');
+  assert.ok(player.stats.dmg > p.dmg * 2.3, 'dano sniper > pistola x2.3');
+  assert.ok(player.stats.atkspd < p.atk * 0.5, 'cadência sniper < pistola x0.5');
+  assert.ok(player.stats.projspd > p.proj * 1.2, 'projétil mais rápido');
+  meta.eq.weapon = makeItem('weapon', 0); meta.eq.weapon.wtype = 'pistol'; meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE.pistol[0];
+  recalcStats();
+});
+test('Escopeta dispara 3 projéteis espalhados de uma vez', () => {
+  reseed(75);
+  startStage(1, 0);
+  meta.eq.weapon = makeItem('weapon', 1);
+  meta.eq.weapon.wtype = 'shotgun'; meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE.shotgun[0];
+  recalcStats();
+  spawnEnemyAt('grunt', player.x + 150, player.y);
+  fire();
+  assert.strictEqual(bullets.length, 3, '3 pellets por disparo (got ' + bullets.length + ')');
+  const angles = bullets.map(b => Math.atan2(b.vy, b.vx));
+  assert.ok(Math.max(...angles) - Math.min(...angles) > 0.2, 'pellets espalhados');
+});
+test('itemDmg e itemHp incorporam o multiplicador do tipo', () => {
+  const mk = (t, type) => { const it = makeItem(type, 0); if (type === 'weapon') { it.wtype = t; it.name = WEAPON_NAMES_BY_TYPE[t][0]; } else it.atype = t; return it; };
+  const pistol = mk('pistol', 'weapon'), sniper = mk('sniper', 'weapon');
+  assert.ok(itemDmg(sniper) > itemDmg(pistol) * 2.3, 'sniper rende mais dano por ponto de item');
+  const leve = mk('leve', 'armor'), pesada = mk('pesada', 'armor');
+  assert.ok(itemHp(pesada) > itemHp(leve) * 1.5, 'pesada rende mais HP que leve');
+});
+test('bônus extras de raridade: cadência sobe por nível e Raro+ dá crítico', () => {
+  reseed(77);
+  startStage(1, 0);
+  const setRar = (r) => { meta.eq.weapon.rar = r; recalcStats(); };
+  meta.eq.weapon.wtype = 'pistol'; meta.eq.weapon.name = WEAPON_NAMES_BY_TYPE.pistol[0];
+  setRar(0);
+  const base = { atk: player.stats.atkspd, crit: player.stats.crit };
+  setRar(1);
+  assert.ok(Math.abs(player.stats.atkspd / base.atk - 1.06) < 0.001, 'rar 1: +6% cadência');
+  setRar(3);
+  assert.ok(Math.abs(player.stats.atkspd / base.atk - 1.18) < 0.001, 'rar 3: +18% cadência');
+  assert.ok(player.stats.crit > base.crit + 0.045, 'rar 3: +5% crítico');
+  assert.ok(player.stats.pierce >= 1, 'rar 3: perfura +1');
+  assert.ok(player.stats.bounce >= 1, 'rar 3: ricocheteia +1');
+  meta.eq.weapon.rar = 0;
+  recalcStats();
+});
+test('armadura Leve acelera e Pesada desacelera o herói', () => {
+  reseed(79);
+  startStage(1, 0);
+  const setA = (t) => { meta.eq.armor = makeItem('armor', 0); meta.eq.armor.atype = t; recalcStats(); };
+  setA('media');
+  const spd = player.speed;
+  setA('leve');
+  assert.ok(player.speed > spd, 'leve mais rápido');
+  setA('pesada');
+  assert.ok(player.speed < spd, 'pesada mais lenta');
+  meta.eq.armor = null;
+  recalcStats();
+});
+test('itens antigos sem wtype/atype continuam funcionando (compatibilidade)', () => {
+  const velho = { id: 9999, type: 'weapon', rar: 2, lvl: 1, name: 'Rifle', evolved: false };
+  assert.strictEqual(weaponWType(velho), 'sniper', 'Rifle antigo → sniper');
+  const velha = { id: 9998, type: 'armor', rar: 1, lvl: 1, name: 'Armadura de Placas' };
+  assert.strictEqual(armorAType(velha), 'pesada', 'Placas antiga → pesada');
+  assert.ok(itemDmg(velho) > 0 && itemHp(velha) > 0);
+});
+test('aba EQUIP renderiza tipos e bônus de raridade sem erros', () => {
+  reseed(81);
+  meta.tab = 'gear';
+  meta.selItem = meta.eq.weapon.id;
+  render();
+  meta.inv.push(makeItem('weapon', 3));
+  meta.selItem = meta.inv[meta.inv.length - 1].id;
+  render();
+  meta.selItem = null;
+  meta.tab = 'play';
+});
