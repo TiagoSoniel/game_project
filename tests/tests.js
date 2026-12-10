@@ -709,11 +709,39 @@ test('plataformas todas alcançáveis por cadeia de pulos', () => {
     }
   }
 });
-test('paredes de cobertura existem e são puláveis', () => {
+test('paredes de cobertura existem, são puláveis (ou suspensas) e ficam na tela', () => {
   reseed(7);
   startStage(3, 0);
   assert.ok(game.walls.length >= 1, 'parede gerada');
-  assert.ok(game.walls.every(wl => wl.h <= JUMP_MAX * 0.62), 'altura da parede < altura do pulo');
+  for (const wl of game.walls) {
+    const wy = wl.y === undefined ? groundY() - wl.h : wl.y;
+    assert.ok(wl.x >= 0 && wl.x + wl.w <= W, 'parede dentro da tela');
+    if (wy > 0) assert.ok(wl.h <= JUMP_MAX * 0.62, 'altura da parede < altura do pulo');
+    else assert.ok(wy + wl.h < groundY() - 60, 'parede suspensa deixa passagem embaixo');
+  }
+});
+test('topo das paredes é plataforma: jogador pousa e fica de pé', () => {
+  reseed(19);
+  startStage(1, 0);
+  enemies = []; game.boss = null;
+  const wl = { x: player.x + 60, w: 26, y: groundY() - 70, h: 70 };
+  game.walls = [wl]; game.plats = [];
+  player.x = wl.x + 13; player.y = wl.y - 60; player.vy = 0; player.onGround = false;
+  for (let i = 0; i < 30; i++) update(1 / 60);
+  assert.ok(player.onGround, 'pousou no topo da parede');
+  assert.ok(Math.abs(player.y - (wl.y - 14)) < 0.01, 'de pé no topo da parede');
+});
+test('arena de tela fixa: câmera parada e tudo cabe na tela', () => {
+  reseed(23);
+  startStage(2, 1);
+  game.walls = [];
+  keys[settings.keys.right] = true;
+  for (let i = 0; i < 120; i++) update(1 / 60);
+  keys[settings.keys.right] = false;
+  assert.strictEqual(game.camX, 0, 'câmera não anda para os lados');
+  assert.ok(player.x > W - 40, 'jogador alcança a borda direita');
+  assert.ok(game.plats.every(p => p.x >= 0 && p.x + p.w <= W), 'plataformas dentro da tela');
+  assert.ok(game.plats.every(p => p.y > 40 && p.y < groundY()), 'plataformas dentro da altura útil');
 });
 test('paredes bloqueiam projéteis do jogador e dos inimigos', () => {
   reseed(11);
