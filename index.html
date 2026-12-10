@@ -277,7 +277,7 @@ function heroDmgMul(){ return (1 + 0.04 * (hero().level - 1)) * (1 + 0.08 * hero
 
 let meta = null;
 function defaultMeta(){
-  const m = { coins: 100, shards: 0, evoMat: 0, bossKills: 0,
+  const m = { coins: 100, gems: 0, shards: 0, evoMat: 0, bossKills: 0,
     prog: { unlocked: { 1: 1 }, stars: {} }, tabMap: 1,
     selHero: 'brutus', tab: 'play', selItem: null,
     heroes: { brutus: { unlocked: true, level: 1, xp: 0, stars: 0 },
@@ -303,6 +303,7 @@ function loadMeta(){
       if (!meta.achv) meta.achv = {};
       if (!meta.stats) meta.stats = { runs: 0, bestCombo: 0 };
       if (!meta.talents) meta.talents = {};
+      if (meta.gems == null) meta.gems = 0;
       return;
     }
   } catch (e) {}
@@ -470,6 +471,40 @@ const EVENTS = [
 ];
 function todayEvent(day){ return EVENTS.find(e => e.day === (day === undefined ? new Date().getDay() : day)); }
 
+// Gemas: moeda rara (GDD 6.1) — obtida apenas em conquistas, eventos ou pacotes da loja
+const GEM_PACKS = [
+  { id: 'kit_starter', name: 'Kit Iniciante',     gems: 80,   prices: { BRL: 4.9,  USD: 1.99, EUR: 1.99, GBP: 1.79, JPY: 220,  MXN: 39,  INR: 169 } },
+  { id: 'kit_medium',  name: 'Kit Intermediário', gems: 500,  prices: { BRL: 12.9, USD: 4.99, EUR: 4.99, GBP: 4.49, JPY: 610,  MXN: 99,  INR: 419 } },
+  { id: 'kit_pro',     name: 'Kit Avançado',      gems: 1600, prices: { BRL: 24.9, USD: 9.99, EUR: 9.99, GBP: 8.99, JPY: 1220, MXN: 199, INR: 829 }, best: true },
+];
+const CURRENCY_BY_REGION = { BR: 'BRL', US: 'USD', GB: 'GBP', PT: 'EUR', DE: 'EUR', FR: 'EUR', ES: 'EUR', IT: 'EUR', NL: 'EUR', JP: 'JPY', MX: 'MXN', IN: 'INR' };
+let localeOverride = null;
+function localeTag(){ if (localeOverride) return localeOverride; try { return (typeof navigator !== 'undefined' && navigator.language) || 'en-US'; } catch (e) { return 'en-US'; } }
+function playerCurrency(){
+  const r = (localeTag().split('-')[1] || '').toUpperCase();
+  return CURRENCY_BY_REGION[r] || 'USD';
+}
+function localPrice(pack){
+  const cur = playerCurrency();
+  const v = pack.prices[cur] != null ? pack.prices[cur] : pack.prices.USD;
+  try { return new Intl.NumberFormat(localeTag(), { style: 'currency', currency: cur }).format(v); }
+  catch (e) { return cur + ' ' + v.toFixed(2); }
+}
+function buyGems(id){
+  const p = GEM_PACKS.find(x => x.id === id);
+  if (!p) return false;
+  meta.gems = (meta.gems || 0) + p.gems;
+  saveMeta();
+  return true;
+}
+function exchangeGems(){
+  if ((meta.gems || 0) < 40) return false;
+  meta.gems -= 40;
+  meta.coins += 2500;
+  saveMeta();
+  return true;
+}
+
 // Loja in-game (GDD 6.3): rotação diária determinística de 3 itens com desconto
 const SHOP_POOL = [
   { id: 'evo1',    name: '1× Mat. Evo',    desc: 'Material de evolução de arma', cost: 120, apply: () => { meta.evoMat += 1; } },
@@ -518,12 +553,12 @@ function totalStars(m){ let s = 0; for (const k in m.prog.stars) s += m.prog.sta
 const ACHIEVEMENTS = [
   { id: 'first_kill', name: 'Primeiro Sangue',     desc: 'Derrote seu primeiro inimigo',   reward: { coins: 25 },  check: m => bookKills(m) >= 1 },
   { id: 'kills_100',  name: 'Exterminador',        desc: 'Derrote 100 inimigos',           reward: { coins: 100 }, check: m => bookKills(m) >= 100 },
-  { id: 'kills_1000', name: 'Flagelo',             desc: 'Derrote 1.000 inimigos',         reward: { coins: 500 }, check: m => bookKills(m) >= 1000 },
+  { id: 'kills_1000', name: 'Flagelo',             desc: 'Derrote 1.000 inimigos',         reward: { coins: 500, gems: 10 }, check: m => bookKills(m) >= 1000 },
   { id: 'boss_1',     name: 'Caçador de Bosses',   desc: 'Derrote seu primeiro BOSS',      reward: { evoMat: 2 },  check: m => m.bossKills >= 1 },
-  { id: 'boss_10',    name: 'Pesadelo dos Bosses', desc: 'Derrote 10 BOSSes',              reward: { shards: 10 }, check: m => m.bossKills >= 10 },
-  { id: 'combo_50',   name: 'Imparável',           desc: 'Alcance combo x50 em uma run',   reward: { coins: 150 }, check: m => (m.stats && m.stats.bestCombo || 0) >= 50 },
+  { id: 'boss_10',    name: 'Pesadelo dos Bosses', desc: 'Derrote 10 BOSSes',              reward: { shards: 10, gems: 20 }, check: m => m.bossKills >= 10 },
+  { id: 'combo_50',   name: 'Imparável',           desc: 'Alcance combo x50 em uma run',   reward: { coins: 150, gems: 5 }, check: m => (m.stats && m.stats.bestCombo || 0) >= 50 },
   { id: 'stars_15',   name: 'Explorador',          desc: 'Conquiste 15 estrelas na campanha', reward: { coins: 200 }, check: m => totalStars(m) >= 15 },
-  { id: 'stars_144',  name: 'Perfeição',           desc: 'Conquiste as 144 estrelas',      reward: { evoMat: 5 },  check: m => totalStars(m) >= 144 },
+  { id: 'stars_144',  name: 'Perfeição',           desc: 'Conquiste as 144 estrelas',      reward: { evoMat: 5, gems: 50 },  check: m => totalStars(m) >= 144 },
   { id: 'rich',       name: 'Tesouro',             desc: 'Acumule 2.000 moedas',           reward: { evoMat: 1 },  check: m => m.coins >= 2000 },
   { id: 'armory',     name: 'Arsenal',             desc: 'Tenha 10 equipamentos no inventário', reward: { coins: 100 }, check: m => m.inv.length >= 10 },
 ];
@@ -539,6 +574,7 @@ function checkAchievements(){
       if (a.reward.coins) meta.coins += a.reward.coins;
       if (a.reward.shards) meta.shards += a.reward.shards;
       if (a.reward.evoMat) meta.evoMat += a.reward.evoMat;
+      if (a.reward.gems) meta.gems = (meta.gems || 0) + a.reward.gems;
     }
     if (game) game.achvGained = (game.achvGained || []).concat(gained.map(a => a.name + ' (' + a.rewardText() + ')'));
     saveMeta();
@@ -546,7 +582,7 @@ function checkAchievements(){
   return gained;
 }
 ACHIEVEMENTS.forEach(a => {
-  a.rewardText = () => Object.entries(a.reward).map(([k, v]) => ({ coins: v + ' moedas', shards: v + ' shards', evoMat: v + ' Mat.Evo' })[k]).join(' + ');
+  a.rewardText = () => Object.entries(a.reward).map(([k, v]) => ({ coins: v + ' moedas', gems: v + ' gemas', shards: v + ' shards', evoMat: v + ' Mat.Evo' })[k]).join(' + ');
 });
 
 // Diárias e missões (GDD 6.5): recompensa de login com streak, 3 missões diárias
@@ -1541,6 +1577,8 @@ function endRun(victory){
     game.eventProg = prog;
     game.eventMs = ev.milestone.filter(f => prog >= f - 1e-9).length;
     game.coins += Math.round((40 + 60 * prog) * dif.reward) + Math.round(25 * dif.reward) * game.eventMs;
+    game.gemsGained = 2 * game.eventMs;
+    meta.gems = (meta.gems || 0) + game.gemsGained;
     if (!meta.eventBest) meta.eventBest = {};
     const bk = ev.id + '_' + game.eventDiff;
     meta.eventBest[bk] = Math.max(meta.eventBest[bk] || 0, game.score);
@@ -2647,7 +2685,7 @@ function drawResults(){
   const rows = [
     'Pontuação: ' + game.score + '  ·  Recorde: ' + best.score,
     'Abates: ' + game.kills + '  ·  Tempo: ' + Math.floor(game.time) + 's',
-    'Moedas ganhas: +' + game.coins + '  ·  Shards: +' + game.shardsGained,
+    'Moedas ganhas: +' + game.coins + '  ·  Shards: +' + game.shardsGained + ((game.gemsGained || 0) > 0 ? '  ·  Gemas: +' + game.gemsGained : ''),
     'XP do herói: +' + game.heroXpGain + (game.leveledUp ? '  ·  LEVEL UP! Agora Nv.' + hero().level : ''),
   ];
   if (game.mode === 'tutorial') rows.push('Recompensa: 1 arma Uncommon + 100 moedas');
@@ -2689,6 +2727,7 @@ function drawResults(){
 
 // Menu de meta-progressão: abas JOGAR / HERÓIS / EQUIPAMENTOS
 let uiRects = [];
+let iapConfirm = null;
 function clickMenu(x, y){
   for (const r of uiRects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { r.fn(); sfx('pick', 0.9); return; }
 }
@@ -2711,7 +2750,7 @@ function drawMetaMenu(){
   ctx.fillStyle = '#4de3ff'; ctx.font = 'bold 30px monospace';
   ctx.fillText('AUTO STRIKE', 20, 40);
   ctx.font = 'bold 13px monospace'; ctx.fillStyle = '#ffd45b'; ctx.textAlign = 'right';
-  ctx.fillText('Moedas: ' + meta.coins + '   Shards: ' + meta.shards + '   Mat.Evo: ' + meta.evoMat + '   Bosses: ' + meta.bossKills, W - 20, 32);
+  ctx.fillText('Moedas: ' + meta.coins + '   Gemas: ' + (meta.gems || 0) + '   Shards: ' + meta.shards + '   Mat.Evo: ' + meta.evoMat + '   Bosses: ' + meta.bossKills, W - 20, 32);
   ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace';
   ctx.fillText('Recorde: ' + best.score, W - 20, 48);
   ctx.textAlign = 'left';
@@ -3000,8 +3039,9 @@ function drawTabEvent(){
 
 function drawTabShop(){
   ensureShop();
+  ensureDaily();
   ctx.fillStyle = '#fff'; ctx.font = 'bold 15px monospace';
-  ctx.fillText('LOJA — rotação diária (volta amanhã)', 20, 140);
+  ctx.fillText('LOJA \u2014 rota\u00e7\u00e3o di\u00e1ria (volta amanh\u00e3)', 20, 140);
   let sx = 20;
   const cw = Math.min(240, (W - 60) / 3 - 10);
   for (let i = 0; i < 3; i++) {
@@ -3022,55 +3062,81 @@ function drawTabShop(){
     }
     sx += cw + 12;
   }
-  // Recompensa diária + missões (GDD 6.5)
-  ensureDaily();
-  const d = meta.daily;
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px monospace';
-  ctx.fillText('DIÁRIO — recompensa do dia (streak ' + d.streak + ' dia' + (d.streak === 1 ? '' : 's') + '): 50 moedas + 25/streak + 1 Mat.Evo', 20, 340);
-  if (d.loginClaimed) {
-    ctx.fillStyle = '#5a6480'; ctx.font = 'bold 13px monospace';
-    ctx.fillText('RESGATADO — volte amanhã', 20, 366);
-  } else {
-    uiBtn(20, 348, 220, 26, 'RESGATAR DIÁRIA', claimLogin, 'rgba(91,255,138,0.15)');
+  ctx.fillStyle = '#c05bff'; ctx.font = 'bold 14px monospace'; ctx.textAlign = 'left';
+  ctx.fillText('GEMAS \u2014 moeda rara: conquistas \u00b7 eventos \u00b7 pacotes', 20, 326);
+  ctx.textAlign = 'right';
+  ctx.fillText('Gemas: ' + (meta.gems || 0), W - 20, 326);
+  ctx.textAlign = 'left';
+  const gw = (W - 60) / 4 - 10;
+  let gx = 20;
+  for (const p of GEM_PACKS) {
+    ctx.fillStyle = p.best ? 'rgba(192,91,255,0.12)' : 'rgba(255,255,255,0.05)';
+    ctx.fillRect(gx, 334, gw, 92);
+    ctx.strokeStyle = p.best ? '#c05bff' : '#7ec0ee'; ctx.lineWidth = 2; ctx.strokeRect(gx, 334, gw, 92);
+    if (p.best) { ctx.fillStyle = '#c05bff'; ctx.font = 'bold 9px monospace'; ctx.fillText('MELHOR VALOR', gx + 10, 347); }
+    ctx.fillStyle = '#7ec0ee'; ctx.font = 'bold 11px monospace';
+    ctx.fillText(p.name, gx + 10, p.best ? 361 : 356);
+    ctx.fillStyle = '#c05bff'; ctx.font = 'bold 13px monospace';
+    ctx.fillText(p.gems + ' gemas', gx + 10, 378);
+    ctx.fillStyle = '#ffd45b'; ctx.font = '11px monospace';
+    ctx.fillText(localPrice(p), gx + 10, 394);
+    const confirming = iapConfirm === p.id;
+    uiBtn(gx + 10, 400, gw - 20, 22, confirming ? 'CONFIRMAR' : 'COMPRAR', () => { if (iapConfirm === p.id) { buyGems(p.id); iapConfirm = null; } else iapConfirm = p.id; }, confirming ? 'rgba(91,255,138,0.2)' : 'rgba(192,91,255,0.15)');
+    gx += gw + 10;
   }
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px monospace';
-  ctx.fillText('MISSÕES DO DIA', 20, 396);
+  ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(gx, 334, gw, 92);
+  ctx.strokeStyle = '#ffd45b'; ctx.lineWidth = 2; ctx.strokeRect(gx, 334, gw, 92);
+  ctx.fillStyle = '#ffd45b'; ctx.font = 'bold 11px monospace';
+  ctx.fillText('Troca de Gemas', gx + 10, 356);
+  ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace';
+  ctx.fillText('40 gemas', gx + 10, 378);
+  ctx.fillText('\u2192 2.500 moedas', gx + 10, 394);
+  uiBtn(gx + 10, 400, gw - 20, 22, 'TROCAR', exchangeGems, 'rgba(255,212,91,0.15)', (meta.gems || 0) < 40);
+  const d = meta.daily;
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 13px monospace';
+  ctx.fillText('DI\u00c1RIO \u2014 streak ' + d.streak + ' dia' + (d.streak === 1 ? '' : 's') + ': 50 + 25/streak moedas + 1 Mat.Evo', 20, 452);
+  if (d.loginClaimed) {
+    ctx.fillStyle = '#5a6480'; ctx.font = 'bold 12px monospace';
+    ctx.fillText('RESGATADO \u2014 volte amanh\u00e3', 20, 470);
+  } else {
+    uiBtn(20, 458, 200, 24, 'RESGATAR DI\u00c1RIA', claimLogin, 'rgba(91,255,138,0.15)');
+  }
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 13px monospace';
+  ctx.fillText('MISS\u00d5ES DO DIA', 20, 494);
   d.missions.forEach((m, i) => {
     const def = MISSION_POOL.find(x => x.id === m.id);
-    const y = 406 + i * 34;
-    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(20, y, W - 40, 30);
-    ctx.fillStyle = m.claimed ? '#5a6480' : '#fff'; ctx.font = '12px monospace';
-    ctx.fillText(def.desc, 30, y + 19);
+    const y = 502 + i * 26;
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(20, y, W - 40, 22);
+    ctx.fillStyle = m.claimed ? '#5a6480' : '#fff'; ctx.font = '11px monospace';
+    ctx.fillText(def.desc, 30, y + 15);
     const p = clamp(m.prog / def.goal, 0, 1);
-    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(360, y + 11, 200, 8);
-    ctx.fillStyle = p >= 1 ? '#5bff8a' : '#4de3ff'; ctx.fillRect(360, y + 11, 200 * p, 8);
-    ctx.fillStyle = '#9fb0d0'; ctx.font = '10px monospace';
-    ctx.fillText(Math.min(m.prog, def.goal) + '/' + def.goal, 360, y + 30);
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(360, y + 8, 200, 6);
+    ctx.fillStyle = p >= 1 ? '#5bff8a' : '#4de3ff'; ctx.fillRect(360, y + 8, 200 * p, 6);
+    ctx.fillStyle = '#9fb0d0'; ctx.font = '9px monospace';
+    ctx.fillText(Math.min(m.prog, def.goal) + '/' + def.goal, 360, y + 21);
     if (m.claimed) {
-      ctx.fillStyle = '#5a6480'; ctx.font = 'bold 11px monospace';
-      ctx.fillText('RESGATADO', W - 110, y + 19);
+      ctx.fillStyle = '#5a6480'; ctx.font = 'bold 10px monospace';
+      ctx.fillText('RESGATADO', W - 110, y + 15);
     } else {
-      uiBtn(W - 130, y + 4, 110, 22, 'RESGATAR ' + def.reward, () => claimMission(i), 'rgba(255,212,91,0.15)', m.prog < def.goal);
+      uiBtn(W - 130, y + 1, 110, 20, 'RESGATAR ' + def.reward, () => claimMission(i), 'rgba(255,212,91,0.15)', m.prog < def.goal);
     }
   });
-  const wy = 406 + 3 * 34 + 8;
-  ctx.fillStyle = '#c05bff'; ctx.font = 'bold 13px monospace';
-  ctx.fillText('SEMANAL:', 30, wy + 19);
+  const wy = 502 + 3 * 26 + 4;
+  ctx.fillStyle = '#c05bff'; ctx.font = 'bold 12px monospace';
+  ctx.fillText('SEMANAL:', 30, wy + 15);
   ctx.fillStyle = '#fff';
-  ctx.fillText(WEEKLY.desc + ' → ' + WEEKLY.reward, 110, wy + 19);
+  ctx.fillText(WEEKLY.desc + ' \u2192 ' + WEEKLY.reward, 110, wy + 15);
   const wp = clamp(d.weekly.prog / WEEKLY.goal, 0, 1);
-  ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(430, wy + 11, 130, 8);
-  ctx.fillStyle = '#c05bff'; ctx.fillRect(430, wy + 11, 130 * wp, 8);
-  ctx.fillStyle = '#9fb0d0'; ctx.font = '10px monospace';
-  ctx.fillText(d.weekly.prog + '/' + WEEKLY.goal, 430, wy + 30);
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(430, wy + 8, 130, 7);
+  ctx.fillStyle = '#c05bff'; ctx.fillRect(430, wy + 8, 130 * wp, 7);
+  ctx.fillStyle = '#9fb0d0'; ctx.font = '9px monospace';
+  ctx.fillText(d.weekly.prog + '/' + WEEKLY.goal, 430, wy + 24);
   if (d.weekly.claimed) {
-    ctx.fillStyle = '#5a6480'; ctx.font = 'bold 11px monospace';
-    ctx.fillText('RESGATADO', W - 110, wy + 19);
+    ctx.fillStyle = '#5a6480'; ctx.font = 'bold 10px monospace';
+    ctx.fillText('RESGATADO', W - 110, wy + 15);
   } else {
-    uiBtn(W - 130, wy + 4, 110, 22, 'RESGATAR', claimWeekly, 'rgba(192,91,255,0.18)', d.weekly.prog < WEEKLY.goal);
+    uiBtn(W - 130, wy + 1, 110, 20, 'RESGATAR', claimWeekly, 'rgba(192,91,255,0.18)', d.weekly.prog < WEEKLY.goal);
   }
-  ctx.fillStyle = '#5a6480'; ctx.font = '11px monospace';
-  ctx.fillText('Moedas: ' + meta.coins + ' · ofertas renovam a cada dia', 20, H - 12);
 }
 
 function drawTabBook(){

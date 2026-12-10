@@ -825,3 +825,78 @@ test('árvore renderiza na aba sem erros', () => {
   meta.talents = {};
   meta.tab = 'play';
 });
+
+console.log('\n— Gemas e loja premium —');
+test('gemas começam em 0 e persistem no meta', () => {
+  assert.strictEqual(defaultMeta().gems, 0);
+  meta.gems = 7;
+  saveMeta();
+  loadMeta();
+  assert.strictEqual(meta.gems, 7);
+});
+test('conquistas concedem gemas', () => {
+  meta.gems = 0;
+  meta.achv = {};
+  meta.bestiary = { grunt: 1001 };
+  const gained = checkAchievements();
+  assert.ok(gained.some(a => a.id === 'kills_1000'), 'conquista Flagelo atingida');
+  assert.ok(meta.gems >= 10, 'gemas concedidas');
+  assert.ok(gained.some(a => a.rewardText().includes('gemas')), 'texto de recompensa inclui gemas');
+});
+test('eventos concedem gemas por marcos', () => {
+  reseed(31);
+  meta.gems = 0;
+  startStage(1, 0);
+  game.mode = 'event';
+  game.eventId = 'tempo';
+  game.eventDiff = 1;
+  game.kills = EVENTS.find(e => e.id === 'tempo').targetKills;
+  game.state = 'playing';
+  endRun(true);
+  assert.ok((game.gemsGained || 0) >= 4, 'marcos 50% e 100% concedem gemas');
+  assert.ok(meta.gems >= 4, 'gemas creditadas no meta');
+  game.gemsGained = 0;
+});
+test('pacotes de gemas com preço localizado por região', () => {
+  assert.strictEqual(GEM_PACKS.length, 3);
+  assert.strictEqual(GEM_PACKS.map(p => p.name).join('|'), 'Kit Iniciante|Kit Intermediário|Kit Avançado');
+  localeOverride = 'pt-BR';
+  assert.strictEqual(playerCurrency(), 'BRL');
+  assert.ok(localPrice(GEM_PACKS[0]).includes('R$'), 'preço em reais: ' + localPrice(GEM_PACKS[0]));
+  localeOverride = 'en-US';
+  assert.strictEqual(playerCurrency(), 'USD');
+  assert.ok(localPrice(GEM_PACKS[0]).includes('$'), 'preço em dólares: ' + localPrice(GEM_PACKS[0]));
+  localeOverride = 'de-DE';
+  assert.strictEqual(playerCurrency(), 'EUR');
+  assert.ok(localPrice(GEM_PACKS[1]).includes('\u20ac'), 'pre\u00e7o em euros: ' + localPrice(GEM_PACKS[1]));
+  localeOverride = 'ja-JP';
+  assert.strictEqual(playerCurrency(), 'JPY');
+  localeOverride = 'xx-XX';
+  assert.strictEqual(playerCurrency(), 'USD', 'regi\u00e3o sem mapeamento cai em USD');
+  localeOverride = 'pt-BR';
+});
+test('compra simulada de pacote credita gemas', () => {
+  meta.gems = 0;
+  assert.ok(buyGems('kit_medium'));
+  assert.strictEqual(meta.gems, 500);
+  assert.ok(!buyGems('inexistente'));
+  meta.gems = 0;
+});
+test('troca de gemas por moedas valida saldo', () => {
+  meta.gems = 10; meta.coins = 0;
+  assert.ok(!exchangeGems(), 'saldo insuficiente');
+  meta.gems = 40;
+  assert.ok(exchangeGems());
+  assert.strictEqual(meta.gems, 0);
+  assert.ok(meta.coins >= 2500, 'moedas creditadas');
+  meta.gems = 0; meta.coins = 100;
+});
+test('aba loja renderiza com pacotes sem erros', () => {
+  reseed(33);
+  meta.tab = 'shop';
+  meta.gems = 45;
+  render();
+  meta.gems = 0;
+  render();
+  meta.tab = 'play';
+});

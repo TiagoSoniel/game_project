@@ -42,7 +42,9 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 4.4 Efeitos comportamentais | ✅ Raro: perfura +1 · Épico: ricocheteia +1 · Lendário: a cada 5 tiros, tiro explosivo · Acessórios condicionais (crítico, ímã, cura a cada 10 abates, escudo abaixo de 30% HP) · Armadura Épica+: -10% dano de projéteis |
 | 4.5 Conjuntos (sets) | ✅ 3 sets temáticos (Caçador, Guardião, Tempestade) em ~60% dos drops; bônus com 2 peças (menor) e 3 peças (maior): Caçador +10% dano / +20% vs elites·BOSS · Guardião +15% HP / -10% dano recebido · Tempestade +10% cadência / +1 salto de raio; conjuntos ativos e marcadores ◆ exibidos no inventário |
 | Evolução de arma (2.5.2) | ✅ Arma Raro+ no nível máx. + 2 Mat. Evo (drop do BOSS) → forma RAILGUN (dano ×1.8, perfura +3) |
-| 6.1 Economia persistente | ✅ Moedas, shards e materiais salvos em localStorage; drops da run entram no inventário ao terminar |
+| 6.1 Economia persistente | ✅ Moedas, gemas, shards e materiais salvos em localStorage; drops da run entram no inventário ao terminar |
+| 6.1 Gemas (moeda rara) | ✅ Obtidas **apenas** em conquistas (Flagelo +10, Pesadelo dos Bosses +20, Imparável +5, Perfeição +50), eventos (2 gemas por marco atingido, exibidas na tela de resultados) ou pacotes da loja; nunca dropam em estágios; troca de 40 gemas → 2.500 moedas na loja |
+| 6.3 Loja de gems (kits) | ✅ Aba LOJA: Kit Iniciante (80 gemas), Kit Intermediário (500) e Kit Avançado (1.600, melhor valor) com **preços adaptados à moeda da localidade** via `Intl.NumberFormat` + região do navegador (BRL, USD, EUR, GBP, JPY, MXN, INR; fallback USD); compra em duas etapas (COMPRAR → CONFIRMAR) — pagamento simulado no demo, ponto de integração para Play Billing / StoreKit na publicação |
 | Menu de meta-progressão | ✅ Abas JOGAR / HERÓIS / EQUIPAMENTOS (equipar, melhorar, fundir, evoluir) |
 
 ## Fase 3 (parcial) — Modo Stage, Eventos e Loja (GDD §5.1, 5.2, 5.3, 6.3, 7.6)
@@ -59,7 +61,7 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 | 7.3 Tutorial interativo | ✅ 6 passos guiados (movimento, tiro automático, esquiva, coleta, level up, habilidade [E]) com banner no HUD, ~2 min; recompensa: 1 arma Uncommon + 100 moedas; botão no menu até concluir (uma vez só) |
 | 6.5 Diárias + missões | ✅ Aba LOJA: recompensa diária de login (50 moedas + 25/streak até 7 + 1 Mat.Evo, com streak que zera em dia pulado); 3 missões diárias com rotação determinística (abates, moedas, BOSS, combo, salas Endless, estágios, sem dano) com barra de progresso e resgate; missão semanal "complete 5 estágios → 1 arma Épica garantida" |
 | 7.2 Livro de inimigos | ✅ Aba BESTIÁRIO: abates por tipo registrados automaticamente (6 entradas, incluindo BOSS); entradas bloqueadas (\"???\") até o primeiro abate, com fraqueza e recompensas |
-| 7.2 Conquistas | ✅ Aba CONQUISTAS: 10 metas de longo prazo (abates, BOSSes, combo x50, estrelas, moedas, arsenal) com recompensas (moedas, shards, Mat.Evo); desbloqueio automático no fim da run e no boot; destaque na tela de resultados |
+| 7.2 Conquistas | ✅ Aba CONQUISTAS: 10 metas de longo prazo (abates, BOSSes, combo x50, estrelas, moedas, arsenal) com recompensas (moedas, gemas, shards, Mat.Evo); desbloqueio automático no fim da run e no boot; destaque na tela de resultados |
 | 7.6 Curva de dificuldade | ✅ Primeiro mapa = tutorial estendido; inimigos novos aparecem conforme tempo×dificuldade |
 
 ## Visual side-scroller (GDD §5.1 / §8.1)
