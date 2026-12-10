@@ -50,7 +50,8 @@ Abra `index.html` em qualquer navegador (desktop ou mobile).
 ## Fase 3 (parcial) — Modo Stage, Eventos e Loja (GDD §5.1, 5.2, 5.3, 6.3, 7.6)
 | GDD | Status |
 |---|---|
-| 5.1 Stage Mode: 8 mapas × 5 fases + BOSS final | ✅ Dificuldade escala por mapa (×1,0 a ×3,8) e por fase |
+| 5.1 Stage Mode: 8 mapas × 15 estágios + BOSS final no 15º | ✅ Dificuldade escala por mapa (×1,0 a ×3,8) e por estágio (menos agressivo para acomodar 15); mini-BOSS no meio (8º); prêmios de marco |
+| 5.1b Prêmios de marco por fase (referência Autogun Heroes) | ✅ Cartões de marco na aba STAGE com barra de progresso e estado RECEBIDO; concessão única por mapa na vitória do estágio e destaque na tela de resultados — estágio 5: 500 moedas + 1 Mat.Evo; estágio 10: 1 equipamento Épico + 10 gemas; estágio 15 (fase completa): 1 equipamento Lendário + 20 gemas + 3 Mat.Evo |
 | 5.1 Desbloqueio progressivo | ✅ Fase seguinte libera ao completar a atual; mapa seguinte libera ao derrotar o BOSS anterior |
 | 5.1 Sistema de estrelas (1-3★) | ✅ 1★ completar · 2★ HP ≥ 50% · 3★ sem tomar dano |
 | 5.1 Drops | ✅ Escalam com mapa/fase; BOSS garante drop ≥ Raro |
@@ -121,7 +122,7 @@ Bateria headless (sem dependências): monta um bundle temporário com stubs de D
   screen shake reduzido em 80%, flash de dano respeitando a opção on/off e
   remapeamento de teclas alterando o movimento em tempo real
 - **Side-scroller visual**: 8 temas com paletas distintas, 3 tipos de monstros comuns
-  por fase (usados pelo spawner), mini-BOSS no estágio 3 aos 15s com drop garantido,
+  por fase (usados pelo spawner), mini-BOSS no meio da fase (8º estágio de 15) aos 15s com drop garantido,
   física de plataforma (pulo, queda e pouso) e os 2 personagens iniciais grátis
   (masculino e feminino) desbloqueados por padrão
 

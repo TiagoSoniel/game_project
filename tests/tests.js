@@ -118,9 +118,9 @@ test('derrotar o BOSS do mapa libera o próximo mapa', () => {
   assert.ok(mapUnlocked(2));
 });
 test('BOSS escala com a dificuldade do mapa', () => {
-  startStage(1, 5);
+  startStage(1, STAGES_PER_MAP - 1);
   const hp1 = game.boss.maxhp;
-  startStage(8, 5);
+  startStage(8, STAGES_PER_MAP - 1);
   const hp8 = game.boss.maxhp;
   assert.ok(hp8 > hp1 * 2, 'BOSS do mapa 8 bem mais forte que o do mapa 1');
 });
@@ -191,7 +191,7 @@ test('sem upgrades, o desgaste é maior no mapa 8 que no mapa 1', () => {
 });
 test('BOSS do mapa 1 cai em < 90s com build de meio de jogo', () => {
   reseed(99);
-  startStage(1, 5);
+  startStage(1, STAGES_PER_MAP - 1);
   meta.eq.weapon.rar = 2; meta.eq.weapon.lvl = 15;
   owned = { atkspd: 3, pierce: 2, blast: 2 };
   recalcStats();
@@ -642,9 +642,9 @@ test('spawner usa os 3 tipos do mapa atual', () => {
   const bases = new Set(MAP_ENEMIES[3].map(r => r.base));
   for (let i = 0; i < 60; i++) assert.ok(bases.has(randomEnemyType()), 'tipo do roster do mapa 3');
 });
-test('mini-BOSS aparece no meio da fase (estágio 3) e dropa recompensa', () => {
+test('mini-BOSS aparece no meio da fase (estágio 8 de 15) e dropa recompensa', () => {
   reseed(41);
-  startStage(2, 2);
+  startStage(2, Math.floor((STAGES_PER_MAP - 1) / 2));
   assert.strictEqual(game.plats.length >= 3, true, 'plataformas geradas');
   update(1 / 60);
   assert.ok(!enemies.some(e => e.isMini), 'mini-BOSS não nasce no início');
@@ -897,6 +897,56 @@ test('aba loja renderiza com pacotes sem erros', () => {
   meta.gems = 45;
   render();
   meta.gems = 0;
+  render();
+  meta.tab = 'play';
+});
+
+console.log('\n— Prêmios de marco e 15 estágios —');
+test('cada fase tem 15 estágios com BOSS no 15 e mini-BOSS no meio', () => {
+  assert.strictEqual(STAGES_PER_MAP, 15);
+  reseed(61);
+  startStage(1, STAGES_PER_MAP - 1);
+  assert.ok(game.boss, 'estágio 15 spawna o BOSS');
+  startStage(1, 0);
+  assert.ok(!game.boss, 'estágio 1 é comum');
+  assert.strictEqual(game.goalTime, stageGoal(0));
+});
+test('marcos: prêmios nos estágios 5, 10 e 15 concedidos uma única vez', () => {
+  meta.msDone = {};
+  meta.gems = 0;
+  const invBefore = meta.inv.length;
+  reseed(63);
+  startStage(1, 4);
+  game.damageTaken = true;
+  endRun(true);
+  assert.ok(game.msReward && game.msReward.at === 5, 'marco do estágio 5 concedido');
+  assert.ok(game.coins >= 500, 'moedas do marco creditadas');
+  assert.ok(milestoneDone(1, 5), 'marco 5 marcado como feito');
+  startStage(1, 9);
+  game.damageTaken = true;
+  endRun(true);
+  assert.ok(game.msReward.at === 10, 'marco do estágio 10 concedido');
+  assert.ok(meta.gems >= 10, 'gemas do marco creditadas');
+  assert.strictEqual(meta.inv.length, invBefore + 1, 'equipamento Épico entregue');
+  assert.strictEqual(meta.inv[meta.inv.length - 1].rar, 3, 'item do marco 10 é Épico');
+  startStage(1, 14);
+  game.boss = { dead: true, counted: false, x: 0, y: 0 };
+  endRun(true);
+  assert.ok(game.msReward.at === 15, 'marco do estágio 15 concedido');
+  assert.strictEqual(meta.inv[meta.inv.length - 1].rar, 4, 'item do marco 15 é Lendário');
+  const invAfter = meta.inv.length;
+  startStage(1, 4);
+  game.damageTaken = true;
+  game.msReward = null;
+  endRun(true);
+  assert.ok(!game.msReward, 'marco 5 não se repete');
+  assert.strictEqual(meta.inv.length, invAfter, 'nenhum item duplicado');
+  meta.msDone = {};
+});
+test('aba STAGE renderiza 15 estágios + cartões de marco', () => {
+  reseed(65);
+  meta.tab = 'stage';
+  meta.tabMap = 1;
   render();
   meta.tab = 'play';
 });

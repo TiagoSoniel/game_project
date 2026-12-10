@@ -227,10 +227,10 @@ const MAPS = [
   { name: 'Céu Partido',         diff: 3.25 },
   { name: 'Núcleo Corrompido',   diff: 3.8 },
 ];
-const STAGES_PER_MAP = 6; // 5 fases + 1 BOSS
+const STAGES_PER_MAP = 15; // 14 fases + 1 BOSS, com prêmios de marco nos estágios 5, 10 e 15
 function stageKey(m, i){ return 'm' + m + 's' + i; }
-function stageGoal(i){ return 40 + i * 10; }
-function stageDiff(m, i){ return MAPS[m - 1].diff * (1 + 0.12 * i); }
+function stageGoal(i){ return 30 + i * 8; }
+function stageDiff(m, i){ return MAPS[m - 1].diff * (1 + 0.06 * i); }
 function mapUnlocked(m){ return m === 1 || meta.prog.stars[stageKey(m - 1, STAGES_PER_MAP - 1)] > 0; }
 function stageUnlocked(m, i){ return mapUnlocked(m) && i < (meta.prog.unlocked[m] || 1); }
 function campaignComplete(){ return (meta.prog.stars[stageKey(MAPS.length, STAGES_PER_MAP - 1)] || 0) > 0; }
@@ -304,10 +304,31 @@ function loadMeta(){
       if (!meta.stats) meta.stats = { runs: 0, bestCombo: 0 };
       if (!meta.talents) meta.talents = {};
       if (meta.gems == null) meta.gems = 0;
+      if (!meta.msDone) meta.msDone = {};
       return;
     }
   } catch (e) {}
   meta = defaultMeta(); saveMeta();
+}
+
+// Prêmios de marco por fase (referência Autogun Heroes): estágios 5, 10 e 15
+const STAGE_MILESTONES = [
+  { at: 5,  coins: 500, evoMat: 1, label: '500 moedas + 1 Mat.Evo' },
+  { at: 10, gems: 10, epic: 1, label: '1 equipamento Épico + 10 gemas' },
+  { at: 15, gems: 20, legendary: 1, evoMat: 3, label: '1 equipamento Lendário + 20 gemas + 3 Mat.Evo' },
+];
+function milestoneDone(map, at){ return !!(meta.msDone && meta.msDone[map] && meta.msDone[map][at]); }
+function grantMilestone(map, ms){
+  meta.msDone = meta.msDone || {};
+  meta.msDone[map] = meta.msDone[map] || {};
+  meta.msDone[map][ms.at] = true;
+  if (ms.coins) game.coins += ms.coins;
+  if (ms.gems) { meta.gems = (meta.gems || 0) + ms.gems; game.gemsGained = (game.gemsGained || 0) + ms.gems; }
+  if (ms.evoMat) meta.evoMat += ms.evoMat;
+  if (ms.epic) { game.msItem = makeItem(pick(['weapon', 'armor', 'acc']), 3); meta.inv.push(game.msItem); }
+  if (ms.legendary) { game.msItem = makeItem(pick(['weapon', 'armor', 'acc']), 4); meta.inv.push(game.msItem); }
+  game.msReward = ms;
+  saveMeta();
 }
 
 // Árvore de habilidades: aprimoramentos permanentes para todos os heróis (GDD 7.1)
@@ -558,7 +579,7 @@ const ACHIEVEMENTS = [
   { id: 'boss_10',    name: 'Pesadelo dos Bosses', desc: 'Derrote 10 BOSSes',              reward: { shards: 10, gems: 20 }, check: m => m.bossKills >= 10 },
   { id: 'combo_50',   name: 'Imparável',           desc: 'Alcance combo x50 em uma run',   reward: { coins: 150, gems: 5 }, check: m => (m.stats && m.stats.bestCombo || 0) >= 50 },
   { id: 'stars_15',   name: 'Explorador',          desc: 'Conquiste 15 estrelas na campanha', reward: { coins: 200 }, check: m => totalStars(m) >= 15 },
-  { id: 'stars_144',  name: 'Perfeição',           desc: 'Conquiste as 144 estrelas',      reward: { evoMat: 5, gems: 50 },  check: m => totalStars(m) >= 144 },
+  { id: 'stars_360',  name: 'Perfeição',           desc: 'Conquiste as 360 estrelas',      reward: { evoMat: 5, gems: 50 },  check: m => totalStars(m) >= 360 },
   { id: 'rich',       name: 'Tesouro',             desc: 'Acumule 2.000 moedas',           reward: { evoMat: 1 },  check: m => m.coins >= 2000 },
   { id: 'armory',     name: 'Arsenal',             desc: 'Tenha 10 equipamentos no inventário', reward: { coins: 100 }, check: m => m.inv.length >= 10 },
 ];
@@ -1359,7 +1380,7 @@ function update(dt){
   }
 
   if (game.mode === 'survival' && !game.bossSpawned && game.time >= 90) spawnBoss();
-  if (game.mode === 'stage' && game.stageIdx === 2 && !game.miniSpawned && game.time >= 15) spawnMiniBoss();
+  if (game.mode === 'stage' && game.stageIdx === Math.floor((STAGES_PER_MAP - 1) / 2) && !game.miniSpawned && game.time >= 15) spawnMiniBoss();
   if (game.boss && !game.boss.dead) bossAI(game.boss, dt);
 
   // Stage Mode: vitória ao sobreviver o tempo da fase
@@ -1596,6 +1617,8 @@ function endRun(victory){
     else if (game.stageIdx + 1 >= unlocked) meta.prog.unlocked[game.stageMap] = Math.min(unlocked, STAGES_PER_MAP);
     game.coins += 30 * game.stageMap + 15 * game.stageIdx;
     game.score += 50 * game.stageMap + 25 * game.stageIdx;
+    const ms = STAGE_MILESTONES.find(x => x.at === game.stageIdx + 1);
+    if (ms && !milestoneDone(game.stageMap, ms.at)) grantMilestone(game.stageMap, ms);
   }
   if (game.score > best.score) {
     best = { score: game.score, kills: game.kills, time: Math.round(game.time) };
@@ -2690,6 +2713,7 @@ function drawResults(){
   ];
   if (game.mode === 'tutorial') rows.push('Recompensa: 1 arma Uncommon + 100 moedas');
   if (game.achvGained && game.achvGained.length) rows.push('🏆 Conquistas: ' + game.achvGained.join(', '));
+  if (game.msReward) rows.push('🎁 PRÊMIO DE MARCO (estágio ' + game.msReward.at + '): ' + game.msReward.label + (game.msItem ? ' — ' + RARITIES[game.msItem.rar].name + ' ' + game.msItem.name : ''));
   if (game.mode === 'stage' && victory) {
     ctx.fillStyle = '#ffd45b';
     const label = MAPS[game.stageMap - 1].name + ' — Fase ' + (game.stageIdx + 1) + (game.stageIdx === STAGES_PER_MAP - 1 ? ' (BOSS)' : '');
@@ -2833,9 +2857,9 @@ function drawTabStage(){
   ctx.fillStyle = '#fff'; ctx.font = 'bold 17px monospace';
   ctx.fillText(MAPS[m - 1].name + '  (dificuldade ×' + MAPS[m - 1].diff + ')', 20, 190);
   // Fases do mapa
-  const bw = Math.min(170, (W - 60) / 3 - 10), bh = 88;
+  const bw = Math.min(170, (W - 60) / 5 - 8), bh = 76;
   for (let i = 0; i < STAGES_PER_MAP; i++) {
-    const bx = 20 + (i % 3) * (bw + 12), by = 210 + Math.floor(i / 3) * (bh + 12);
+    const bx = 20 + (i % 5) * (bw + 8), by = 210 + Math.floor(i / 5) * (bh + 8);
     const unlocked = stageUnlocked(m, i);
     const stars = meta.prog.stars[stageKey(m, i)] || 0;
     const isBoss = i === STAGES_PER_MAP - 1;
@@ -2850,9 +2874,29 @@ function drawTabStage(){
     ctx.font = '11px monospace';
     ctx.fillStyle = '#9fb0d0';
     ctx.fillText(unlocked ? (isBoss ? 'Derrote o BOSS' : 'Sobreviva ' + stageGoal(i) + 's') : 'Complete a fase anterior', bx + 14, by + 46);
-    ctx.fillStyle = '#ffd45b'; ctx.font = 'bold 13px monospace';
-    ctx.fillText('★'.repeat(stars) + '☆'.repeat(3 - stars), bx + 14, by + 70);
+    ctx.fillStyle = '#ffd45b'; ctx.font = 'bold 12px monospace';
+    ctx.fillText('★'.repeat(stars) + '☆'.repeat(3 - stars), bx + 14, by + 62);
     if (unlocked) uiRects.push({ x: bx, y: by, w: bw, h: bh, fn: () => startStage(m, i) });
+  }
+  const msw = (W - 60) / 3 - 10;
+  let msx = 20;
+  for (const ms of STAGE_MILESTONES) {
+    const done = milestoneDone(m, ms.at);
+    const prog = Math.min(meta.prog.unlocked[m] || 1, ms.at - 1) + (meta.prog.stars[stageKey(m, ms.at - 1)] > 0 ? 1 : 0);
+    ctx.fillStyle = done ? 'rgba(91,255,138,0.10)' : 'rgba(77,227,255,0.07)';
+    ctx.fillRect(msx, 470, msw, 70);
+    ctx.strokeStyle = done ? '#5bff8a' : '#4de3ff'; ctx.lineWidth = 2; ctx.strokeRect(msx, 470, msw, 70);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = done ? '#5bff8a' : '#4de3ff'; ctx.font = 'bold 12px monospace';
+    ctx.fillText('MARCO · ESTÁGIO ' + ms.at, msx + 12, 490);
+    ctx.fillStyle = '#9fb0d0'; ctx.font = '10px monospace';
+    ctx.fillText(ms.label, msx + 12, 506);
+    const pp = clamp(prog / ms.at, 0, 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(msx + 12, 516, mw - 24, 6);
+    ctx.fillStyle = done ? '#5bff8a' : '#4de3ff'; ctx.fillRect(msx + 12, 516, (msw - 24) * pp, 6);
+    ctx.fillStyle = done ? '#5bff8a' : '#9fb0d0'; ctx.font = 'bold 10px monospace';
+    ctx.fillText(done ? 'RECEBIDO' : 'progresso ' + prog + '/' + ms.at, msx + 12, 534);
+    msx += msw + 10;
   }
   const totalStars = Object.values(meta.prog.stars).reduce((a, b) => a + b, 0);
   ctx.fillStyle = '#9fb0d0'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
